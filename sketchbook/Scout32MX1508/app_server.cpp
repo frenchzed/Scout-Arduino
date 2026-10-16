@@ -337,6 +337,7 @@ static const char PROGMEM INDEX_HTML[] = R"rawliteral(
       body{width:100%;padding:0;margin:0;overflow-x:hidden;line-height:0;font-family:sans-serif;background:#FFF;color:#000;font-size:14px}
       section table{width:400px;margin:auto;padding:0;}
       section img{width:400px;margin:auto;display:block;padding:0;}
+      #stream{object-fit:contain;} /* Keep the 4:3 video's aspect ratio in the square (rotatable) frame */
       figure{margin:0;padding:0;}
       tr{margin:0;}
       button{display:block;width:128px;height:64px;margin:2px 0;border:0;color:#fff;background:#734CA7;border-radius:8px;outline:0}
