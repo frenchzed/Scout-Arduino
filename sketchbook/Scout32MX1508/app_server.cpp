@@ -405,7 +405,7 @@ static const char PROGMEM INDEX_HTML[] = R"rawliteral(
   var rightrelease = new KeyboardEvent('keyup', {'keyCode':39, 'which':39});
   //Keypress Events
    document.addEventListener('keydown',function(keyon){
-    keyon.preventDefault();
+    if ((keyon.keyCode >= 37) && (keyon.keyCode <= 40)) {keyon.preventDefault();} // Arrows drive the Scout, leave other keys (Tab, F5...) alone
       if ((keyon.keyCode == '38') && (!keybackward) && (!keyforward)) {keyforward = 1;}
       else if ((keyon.keyCode == '40') && (!keyforward) && (!keybackward)){keybackward = 1;}
       else if ((keyon.keyCode == '37') && (!keyright) && (!keyleft)){keyleft = 1;}
