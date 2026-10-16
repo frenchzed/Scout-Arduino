@@ -364,11 +364,11 @@ static const char PROGMEM INDEX_HTML[] = R"rawliteral(
         <table>
         <tr><td align="center"><button id="forward" onpointerdown="document.dispatchEvent(fwdpress);" onpointerup="document.dispatchEvent(fwdrelease);" onpointerleave="document.dispatchEvent(fwdrelease);">Forward</button></td><td align="center" rowspan="2"><button class="lr" id="turnleft" onpointerdown="document.dispatchEvent(leftpress);" onpointerup="document.dispatchEvent(leftrelease);" onpointerleave="document.dispatchEvent(leftrelease);">Left</button></td><td align="center" rowspan="2"><button class="lr" id="turnright" onpointerdown="document.dispatchEvent(rightpress);" onpointerup="document.dispatchEvent(rightrelease);" onpointerleave="document.dispatchEvent(rightrelease);">Right</button></td></tr>
         <tr><td align="center"><button id="backward"  onpointerdown="document.dispatchEvent(backpress);" onpointerup="document.dispatchEvent(backrelease);" onpointerleave="document.dispatchEvent(backrelease);">Backward</button></td></tr>
-        <tr><td align="center">Speed</td><td align="center" colspan="2"><input type="range" id="speed" min="0" max="8" value="8" onchange="try{fetch(document.location.origin+'/control?var=speed&val='+this.value);}catch(e){}"></td></tr>
-        <tr><td align="center">Trim</td><td align="center" colspan="2"><input type="range" id="trim" min="-1024" max="1024" value="0" onchange="try{fetch(document.location.origin+'/control?var=trim&val='+this.value);}catch(e){}"></td></tr>
-        <tr><td align="center">Lights</td><td align="center" colspan="2"><input type="range" id="flash" min="0" max="255" value="10" onchange="try{fetch(document.location.origin+'/control?var=flash&val='+this.value);}catch(e){}"></td></tr>
-        <tr><td align="center">Quality</td><td align="center" colspan="2"><input type="range" id="quality" min="10" max="63" value="10" onchange="try{fetch(document.location.origin+'/control?var=quality&val='+this.value);}catch(e){}"></td></tr>
-        <tr><td align="center">Resolution</td><td align="center" colspan="2"><input type="range" id="framesize" min="0" max="6" value="5" onchange="try{fetch(document.location.origin+'/control?var=framesize&val='+this.value);}catch(e){}"></td></tr>
+        <tr><td align="center">Speed</td><td align="center" colspan="2"><input type="range" id="speed" min="0" max="8" value="8" onchange="fetch(document.location.origin+'/control?var=speed&val='+this.value).catch(function(e){});"></td></tr>
+        <tr><td align="center">Trim</td><td align="center" colspan="2"><input type="range" id="trim" min="-1024" max="1024" value="0" onchange="fetch(document.location.origin+'/control?var=trim&val='+this.value).catch(function(e){});"></td></tr>
+        <tr><td align="center">Lights</td><td align="center" colspan="2"><input type="range" id="flash" min="0" max="255" value="10" onchange="fetch(document.location.origin+'/control?var=flash&val='+this.value).catch(function(e){});"></td></tr>
+        <tr><td align="center">Quality</td><td align="center" colspan="2"><input type="range" id="quality" min="10" max="63" value="10" onchange="fetch(document.location.origin+'/control?var=quality&val='+this.value).catch(function(e){});"></td></tr>
+        <tr><td align="center">Resolution</td><td align="center" colspan="2"><input type="range" id="framesize" min="0" max="6" value="5" onchange="fetch(document.location.origin+'/control?var=framesize&val='+this.value).catch(function(e){});"></td></tr>
         <tr><td align="center">Rotation</td><td align="center" colspan="2"><input type="button" value="Rotate Cam" id="rotate" onclick="rotateImg()"></td></tr>
         </table>
       </section>         
@@ -421,7 +421,7 @@ static const char PROGMEM INDEX_HTML[] = R"rawliteral(
     var oldcommand=0;
     var commandcounter=0;
     function sendCommand(command){
-      try{fetch(document.location.origin+'/control?var=car&val='+command);}catch(e){} // Send the command for controls.
+      fetch(document.location.origin+'/control?var=car&val='+command).catch(function(e){}); // Send the command for controls.
       oldcommand = command;
       commandcounter = 0;
     }
