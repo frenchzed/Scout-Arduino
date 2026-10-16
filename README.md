@@ -53,6 +53,9 @@ Espressif's `CameraWebServer` example in
   for lower latency when PSRAM is present). Uses the renamed `pin_sccb_*` fields.
 - Removes the `dl_lib` dependency, which no longer exists in core 3.x. `/capture` now returns the
   sensor JPEG directly.
+- Maps the Resolution slider to frame sizes by name. Core 3.x renumbered the camera frame sizes, so the
+  upstream slider values would select different sizes. The camera now starts at CIF, the largest size
+  the slider offers, so its JPEG buffers are big enough for every choice.
 
 Driving behaviour, the web UI and the pinout are unchanged from upstream v2.3.
 

@@ -21,6 +21,7 @@ Updates since 2.3
 - New LEDC API: ledcAttachChannel() / ledcWrite() by pin.
 - Motor PWM at 1000 Hz (16-bit cannot do 8000 Hz; 1.0.6 silently ran at ~1220 Hz).
 - Camera config zero-initialised, uses grab_mode / fb_location, dropped dl_lib dependency.
+- Resolution slider mapped to frame sizes by name, as core 3.x renumbered them. Camera starts at CIF so buffers fit.
 
 ToDo: Make a centralized function for motor control. Will probably never happen.
 
@@ -161,13 +162,14 @@ void setup()
   config.pixel_format = PIXFORMAT_JPEG;
   config.grab_mode = CAMERA_GRAB_LATEST; // Always stream the freshest frame (lower latency)
   //init with high specs to pre-allocate larger buffers
+  //JPEG buffers are sized from this frame size, so use the largest one the web UI offers (see FrameSizes in app_server.cpp)
   if(psramFound()){
-    config.frame_size = FRAMESIZE_QVGA;
+    config.frame_size = FRAMESIZE_CIF;
     config.jpeg_quality = 10;
     config.fb_count = 2;
     config.fb_location = CAMERA_FB_IN_PSRAM;
   } else {
-    config.frame_size = FRAMESIZE_QVGA;
+    config.frame_size = FRAMESIZE_CIF;
     config.jpeg_quality = 12;
     config.fb_count = 1;
     config.fb_location = CAMERA_FB_IN_DRAM;

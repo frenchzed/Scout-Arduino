@@ -20,6 +20,14 @@ int heartbeat = 0;
 #include "img_converters.h"
 #include "Arduino.h"
 
+// Resolution slider positions 0-6, as in upstream v2.3 on core 1.0.6.
+// Mapped by name because core 3.x inserted sizes (128X128, 320X320) into framesize_t, shifting the numbers.
+// The camera is initialised at the last (largest) entry so its buffers fit every choice, see setup().
+static const framesize_t FrameSizes[] = {
+  FRAMESIZE_96X96, FRAMESIZE_QQVGA, FRAMESIZE_QCIF, FRAMESIZE_HQVGA, FRAMESIZE_240X240, FRAMESIZE_QVGA, FRAMESIZE_CIF
+};
+static const int FrameSizeCount = sizeof(FrameSizes) / sizeof(FrameSizes[0]);
+
 // Stream Encoding
 typedef struct {
         httpd_req_t *req;
@@ -177,7 +185,8 @@ static esp_err_t cmd_handler(httpd_req_t *req)
     if(!strcmp(variable, "framesize")) 
     {
         Serial.println("framesize");
-        if(s->pixformat == PIXFORMAT_JPEG) res = s->set_framesize(s, (framesize_t)val);
+        val = constrain(val, 0, FrameSizeCount - 1);
+        if(s->pixformat == PIXFORMAT_JPEG) res = s->set_framesize(s, FrameSizes[val]);
     }
     else if(!strcmp(variable, "quality")) 
     {
@@ -259,7 +268,11 @@ static esp_err_t status_handler(httpd_req_t *req){
     char * p = json_response;
     *p++ = '{';
 
-    p+=sprintf(p, "\"framesize\":%u,", s->status.framesize);
+    int framesize = 0; // Report the slider position, not the framesize_t value
+    for (int i = 0; i < FrameSizeCount; i++) {
+      if (FrameSizes[i] == s->status.framesize) framesize = i;
+    }
+    p+=sprintf(p, "\"framesize\":%d,", framesize);
     p+=sprintf(p, "\"quality\":%u,", s->status.quality);
     p+=sprintf(p, "\"speed\":%d,", speed / endpoint);
     p+=sprintf(p, "\"trim\":%d,", trim / 8);
