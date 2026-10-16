@@ -143,6 +143,17 @@ static esp_err_t stream_handler(httpd_req_t *req){
 enum state {fwd,rev,stp};
 state actstate = stp;
 
+// Drive both motors through the MX1508. Values go from -65536 (full reverse) to 65536 (full forward).
+// Forward: PWM on the forward pin, reverse pin low.
+// Reverse: reverse pin high and inverted PWM on the forward pin, so the drive time is still |value|/65536.
+static void setMotors(int left, int right)
+{
+  ledcWrite(MotorLeftForward, left < 0 ? 65536 + left : left);
+  ledcWrite(MotorRightForward, right < 0 ? 65536 + right : right);
+  digitalWrite(MotorLeftReverse, left < 0);
+  digitalWrite(MotorRightReverse, right < 0);
+}
+
 static esp_err_t cmd_handler(httpd_req_t *req)
 {
     char*  buf;
@@ -219,38 +230,29 @@ static esp_err_t cmd_handler(httpd_req_t *req)
       if (val==1) {
         Serial.println("Forward");
         actstate = fwd; // Set state to modify left & right behavior while moving.
-        ledcWrite(MotorLeftForward,(constrain((speed+trim),0,65536)));
-        ledcWrite(MotorRightForward,(constrain((speed-trim),0,65536)));
-        digitalWrite(MotorLeftReverse,0);
-        digitalWrite(MotorRightReverse,0); 
+        setMotors(constrain((speed+trim),0,65536), constrain((speed-trim),0,65536));
       }
       else if (val==2) {
         Serial.println("Backward");
         actstate = rev; // Set state to modify left & right behavior while moving.      
-        ledcWrite(MotorLeftForward,(65536-(constrain((speed+trim),0,65536))));
-        ledcWrite(MotorRightForward,(65536-(constrain((speed-trim),0,65536))));
-        digitalWrite(MotorLeftReverse,1);
-        digitalWrite(MotorRightReverse,1);
+        setMotors(-constrain((speed+trim),0,65536), -constrain((speed-trim),0,65536));
       }
       else if (val==3) {
         Serial.println("TurnLeft");
-        if      (actstate == fwd) { ledcWrite(MotorLeftForward,(speed*.33));ledcWrite(MotorRightForward,speed);digitalWrite(MotorLeftReverse,0);digitalWrite(MotorRightReverse,0);}
-        else if (actstate == rev) { ledcWrite(MotorLeftForward,(65536-(speed*.33)));ledcWrite(MotorRightForward,(65536-speed));digitalWrite(MotorLeftReverse,1);digitalWrite(MotorRightReverse,1);}
-        else { ledcWrite(MotorLeftForward,(65536-(speed*.75)));ledcWrite(MotorRightForward,(speed*.75));digitalWrite(MotorLeftReverse,1);digitalWrite(MotorRightReverse,0);}          
+        if      (actstate == fwd) { setMotors(speed*.33, speed); }
+        else if (actstate == rev) { setMotors(-(speed*.33), -speed); }
+        else { setMotors(-(speed*.75), speed*.75); } // Pivot when stopped
       }
       else if (val==4) {
         Serial.println("TurnRight");
-        if      (actstate == fwd) { ledcWrite(MotorLeftForward,speed);ledcWrite(MotorRightForward,(speed*.33));digitalWrite(MotorLeftReverse,0);digitalWrite(MotorRightReverse,0);}
-        else if (actstate == rev) { ledcWrite(MotorLeftForward,(65536-speed));ledcWrite(MotorRightForward,(65536-(speed*.33)));digitalWrite(MotorLeftReverse,1);digitalWrite(MotorRightReverse,1);}
-        else { ledcWrite(MotorLeftForward,(speed*.75));ledcWrite(MotorRightForward,(65536-(speed*.75)));digitalWrite(MotorLeftReverse,0);digitalWrite(MotorRightReverse,1);}       
+        if      (actstate == fwd) { setMotors(speed, speed*.33); }
+        else if (actstate == rev) { setMotors(-speed, -(speed*.33)); }
+        else { setMotors(speed*.75, -(speed*.75)); } // Pivot when stopped
       }
       else {
         Serial.println("Stop");
         actstate = stp;
-        ledcWrite(MotorLeftForward,0);
-        ledcWrite(MotorRightForward,0);
-        digitalWrite(MotorLeftReverse,0);
-        digitalWrite(MotorRightReverse,0); 
+        setMotors(0, 0);
       } 
     }        
     else 
@@ -477,10 +479,7 @@ void startCameraServer()
       if ((heartbeat+4000) < millis() ) { // Check if command signal has been sent within the last 4 seconds.
         Serial.printf("Stopping. Disconnected for: '%d'ms\n", millis() - heartbeat); // Notify and stop motors if no signal.
         actstate = stp;
-        ledcWrite(MotorLeftForward,0);
-        ledcWrite(MotorRightForward,0);
-        digitalWrite(MotorLeftReverse,0);
-        digitalWrite(MotorRightReverse,0); 
+        setMotors(0, 0);
       }
     }
 }

@@ -22,8 +22,7 @@ Updates since 2.3
 - Motor PWM at 1000 Hz (16-bit cannot do 8000 Hz; 1.0.6 silently ran at ~1220 Hz).
 - Camera config zero-initialised, uses grab_mode / fb_location, dropped dl_lib dependency.
 - Resolution slider mapped to frame sizes by name, as core 3.x renumbered them. Camera starts at CIF so buffers fit.
-
-ToDo: Make a centralized function for motor control. Will probably never happen.
+- Motor control centralised in setMotors().
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
