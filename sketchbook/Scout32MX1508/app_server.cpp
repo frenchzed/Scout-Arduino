@@ -174,6 +174,41 @@ static void drive(double left, double right)
   setMotors(trimmed(left, trim), trimmed(right, -trim));
 }
 
+// Car commands from the web page: 1 forward, 2 backward, 3 left, 4 right, anything else stops.
+// The last one is remembered so speed and trim changes apply while moving.
+int carcommand = 5;
+static void car(int val)
+{
+  carcommand = val;
+  if (val==1) {
+    Serial.println("Forward");
+    actstate = fwd; // Set state to modify left & right behavior while moving.
+    drive(1, 1);
+  }
+  else if (val==2) {
+    Serial.println("Backward");
+    actstate = rev; // Set state to modify left & right behavior while moving.      
+    drive(-1, -1);
+  }
+  else if (val==3) {
+    Serial.println("TurnLeft");
+    if      (actstate == fwd) { drive(.33, 1); }
+    else if (actstate == rev) { drive(-.33, -1); }
+    else { drive(-.75, .75); } // Pivot when stopped
+  }
+  else if (val==4) {
+    Serial.println("TurnRight");
+    if      (actstate == fwd) { drive(1, .33); }
+    else if (actstate == rev) { drive(-1, -.33); }
+    else { drive(.75, -.75); } // Pivot when stopped
+  }
+  else {
+    Serial.println("Stop");
+    actstate = stp;
+    setMotors(0, 0);
+  } 
+}
+
 static esp_err_t cmd_handler(httpd_req_t *req)
 {
     char*  buf;
@@ -240,41 +275,17 @@ static esp_err_t cmd_handler(httpd_req_t *req)
       if      (val > 8) val = 8;
       else if (val <   0) val = 0;       
       speed = val * endpoint;
+      if (carcommand >= 1 && carcommand <= 4) car(carcommand); // Apply now if moving
     }
     else if(!strcmp(variable, "trim")) 
     {
       if      (val > 1024) val = 1024;
       else if (val < -1024) val = -1024;
       trim = val * 8;
+      if (carcommand >= 1 && carcommand <= 4) car(carcommand); // Apply now if moving
     }
     else if(!strcmp(variable, "car")) {
-      if (val==1) {
-        Serial.println("Forward");
-        actstate = fwd; // Set state to modify left & right behavior while moving.
-        drive(1, 1);
-      }
-      else if (val==2) {
-        Serial.println("Backward");
-        actstate = rev; // Set state to modify left & right behavior while moving.      
-        drive(-1, -1);
-      }
-      else if (val==3) {
-        Serial.println("TurnLeft");
-        if      (actstate == fwd) { drive(.33, 1); }
-        else if (actstate == rev) { drive(-.33, -1); }
-        else { drive(-.75, .75); } // Pivot when stopped
-      }
-      else if (val==4) {
-        Serial.println("TurnRight");
-        if      (actstate == fwd) { drive(1, .33); }
-        else if (actstate == rev) { drive(-1, -.33); }
-        else { drive(.75, -.75); } // Pivot when stopped
-      }
-      else {
-        Serial.println("Stop");
-        actstate = stp;
-        setMotors(0, 0);
-      } 
+      car(val);
     }        
     else 
     { 
@@ -506,7 +517,6 @@ void checkFailsafe()
     unsigned long silence = millis() - heartbeat; // Unsigned, so millis() wrapping around is fine
     if (silence > 4000 && (motorsRunning || actstate != stp)) {
         Serial.printf("Stopping. Disconnected for: '%lu'ms\n", silence); // Notify and stop motors if no signal.
-        actstate = stp;
-        setMotors(0, 0);
+        car(5); // Also forgets the last command, so a later speed or trim change doesn't restart the motors
     }
 }
