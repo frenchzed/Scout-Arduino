@@ -158,6 +158,20 @@ static void setMotors(int left, int right)
   motorsRunning = left != 0 || right != 0;
 }
 
+// Drive each side at a fraction (-1 to 1) of the current speed.
+// Trim is added to the left magnitude and taken from the right, whatever the direction.
+static int trimmed(double fraction, int trimAmount)
+{
+  if (fraction == 0) return 0;
+  int magnitude = constrain((int)(fabs(fraction) * speed) + trimAmount, 0, 65536);
+  return fraction < 0 ? -magnitude : magnitude;
+}
+
+static void drive(double left, double right)
+{
+  setMotors(trimmed(left, trim), trimmed(right, -trim));
+}
+
 static esp_err_t cmd_handler(httpd_req_t *req)
 {
     char*  buf;
@@ -235,24 +249,24 @@ static esp_err_t cmd_handler(httpd_req_t *req)
       if (val==1) {
         Serial.println("Forward");
         actstate = fwd; // Set state to modify left & right behavior while moving.
-        setMotors(constrain((speed+trim),0,65536), constrain((speed-trim),0,65536));
+        drive(1, 1);
       }
       else if (val==2) {
         Serial.println("Backward");
         actstate = rev; // Set state to modify left & right behavior while moving.      
-        setMotors(-constrain((speed+trim),0,65536), -constrain((speed-trim),0,65536));
+        drive(-1, -1);
       }
       else if (val==3) {
         Serial.println("TurnLeft");
-        if      (actstate == fwd) { setMotors(speed*.33, speed); }
-        else if (actstate == rev) { setMotors(-(speed*.33), -speed); }
-        else { setMotors(-(speed*.75), speed*.75); } // Pivot when stopped
+        if      (actstate == fwd) { drive(.33, 1); }
+        else if (actstate == rev) { drive(-.33, -1); }
+        else { drive(-.75, .75); } // Pivot when stopped
       }
       else if (val==4) {
         Serial.println("TurnRight");
-        if      (actstate == fwd) { setMotors(speed, speed*.33); }
-        else if (actstate == rev) { setMotors(-speed, -(speed*.33)); }
-        else { setMotors(speed*.75, -(speed*.75)); } // Pivot when stopped
+        if      (actstate == fwd) { drive(1, .33); }
+        else if (actstate == rev) { drive(-1, -.33); }
+        else { drive(.75, -.75); } // Pivot when stopped
       }
       else {
         Serial.println("Stop");
