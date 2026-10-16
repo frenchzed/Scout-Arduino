@@ -160,10 +160,12 @@ static void setMotors(int left, int right)
 
 // Drive each side at a fraction (-1 to 1) of the current speed.
 // Trim is added to the left magnitude and taken from the right, whatever the direction.
+// A side with no drive (fraction or speed 0) stays stopped, trim doesn't make it creep.
 static int trimmed(double fraction, int trimAmount)
 {
-  if (fraction == 0) return 0;
-  int magnitude = constrain((int)(fabs(fraction) * speed) + trimAmount, 0, 65536);
+  int magnitude = (int)(fabs(fraction) * speed);
+  if (magnitude == 0) return 0;
+  magnitude = constrain(magnitude + trimAmount, 0, 65536);
   return fraction < 0 ? -magnitude : magnitude;
 }
 
