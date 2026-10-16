@@ -95,6 +95,7 @@ int maxconnection = 1; // Only allow one at a time
 
 // Webserver / Controls Function
 void startCameraServer();
+extern int lights; // Headlight brightness, defined in app_server.cpp
 
 //Define Motor Driver GPIO Pins
 //These definitions work on WROVER as-is
@@ -225,7 +226,7 @@ void setup()
     {
       ledcWrite(LEDPIN,0);  // flash led
       delay(200);
-      ledcWrite(LEDPIN,10);
+      ledcWrite(LEDPIN,lights);
       delay(200);    
     }       
 

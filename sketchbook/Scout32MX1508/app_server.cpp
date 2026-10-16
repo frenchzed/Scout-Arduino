@@ -9,6 +9,7 @@ extern const int LEDPIN; // LED GPIO Pin
 int endpoint = 8000;
 int speed = 8 * endpoint;
 int trim = 0;
+int lights = 10; // Headlight brightness (0-255), also used by setup() after the ready blink
 int heartbeat = 0;
 
 // Libraries. Updated for ESP32 Arduino core 3.x
@@ -186,7 +187,8 @@ static esp_err_t cmd_handler(httpd_req_t *req)
     //Remote Control
     else if(!strcmp(variable, "flash")) 
     {
-      ledcWrite(LEDPIN,val);
+      lights = val;
+      ledcWrite(LEDPIN,lights);
     }
     else if(!strcmp(variable, "speed")) 
     {
@@ -259,6 +261,9 @@ static esp_err_t status_handler(httpd_req_t *req){
 
     p+=sprintf(p, "\"framesize\":%u,", s->status.framesize);
     p+=sprintf(p, "\"quality\":%u,", s->status.quality);
+    p+=sprintf(p, "\"speed\":%d,", speed / endpoint);
+    p+=sprintf(p, "\"trim\":%d,", trim / 8);
+    p+=sprintf(p, "\"flash\":%d", lights);
     *p++ = '}';
     *p++ = 0;
     httpd_resp_set_type(req, "application/json");
@@ -318,6 +323,11 @@ static const char PROGMEM INDEX_HTML[] = R"rawliteral(
    // Functions to control streaming
   var source = document.getElementById('stream');
   source.src = document.location.origin+':81/stream';
+  //Sync the sliders with the Scout's current settings, which survive a page reload.
+  //The JSON keys match the slider ids.
+  fetch(document.location.origin+'/status').then(function(r){return r.json();}).then(function(st){
+    for (var k in st) {var el = document.getElementById(k); if (el) {el.value = st[k];}}
+  }).catch(function(e){});
   //Camera Rotation Fix
   var rotation = 0;
   function rotateImg() {
