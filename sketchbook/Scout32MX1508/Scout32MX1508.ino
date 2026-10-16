@@ -95,6 +95,7 @@ int maxconnection = 1; // Only allow one at a time
 
 // Webserver / Controls Function
 void startCameraServer();
+void checkFailsafe();
 extern int lights; // Headlight brightness, defined in app_server.cpp
 
 //Define Motor Driver GPIO Pins
@@ -237,6 +238,8 @@ void setup()
 }
 
 void loop() {
+  checkFailsafe(); // Stop the motors if the web page stopped sending commands
+  delay(500);
   // Uncomment below for WiFi Signal Strength via Serial
   // Serial.printf("RSSi: %ld dBm\n",WiFi.RSSI()); 
 }

@@ -10,7 +10,7 @@ int endpoint = 8000;
 int speed = 8 * endpoint;
 int trim = 0;
 int lights = 10; // Headlight brightness (0-255), also used by setup() after the ready blink
-int heartbeat = 0;
+unsigned long heartbeat = 0; // millis() of the last command, for the failsafe
 
 // Libraries. Updated for ESP32 Arduino core 3.x
 #include <esp32-hal-ledc.h> 
@@ -19,6 +19,7 @@ int heartbeat = 0;
 #include "esp_camera.h"
 #include "img_converters.h"
 #include "Arduino.h"
+#include <mutex>
 
 // Resolution slider positions 0-6, as in upstream v2.3 on core 1.0.6.
 // Mapped by name because core 3.x inserted sizes (128X128, 320X320) into framesize_t, shifting the numbers.
@@ -142,6 +143,8 @@ static esp_err_t stream_handler(httpd_req_t *req){
 // Setup states of motion for Scout
 enum state {fwd,rev,stp};
 state actstate = stp;
+bool motorsRunning = false;
+std::mutex motorLock; // Serialises commands (httpd task) with the failsafe (loop task)
 
 // Drive both motors through the MX1508. Values go from -65536 (full reverse) to 65536 (full forward).
 // Forward: PWM on the forward pin, reverse pin low.
@@ -152,6 +155,7 @@ static void setMotors(int left, int right)
   ledcWrite(MotorRightForward, right < 0 ? 65536 + right : right);
   digitalWrite(MotorLeftReverse, left < 0);
   digitalWrite(MotorRightReverse, right < 0);
+  motorsRunning = left != 0 || right != 0;
 }
 
 static esp_err_t cmd_handler(httpd_req_t *req)
@@ -191,6 +195,7 @@ static esp_err_t cmd_handler(httpd_req_t *req)
     sensor_t * s = esp_camera_sensor_get();
     int res = 0;
 
+    motorLock.lock(); // No return until the unlock below. Not held while sending the response.
     heartbeat = millis();
     
     if(!strcmp(variable, "framesize")) 
@@ -260,6 +265,8 @@ static esp_err_t cmd_handler(httpd_req_t *req)
       Serial.println("variable");
       res = -1; 
     }
+
+    motorLock.unlock();
 
     if(res){ return httpd_resp_send_500(req); }
 
@@ -473,13 +480,17 @@ void startCameraServer()
     if (httpd_start(&stream_httpd, &config) == ESP_OK) {
         httpd_register_uri_handler(stream_httpd, &stream_uri);
     }
+}
 
-    for(;;) {
-      delay (500);
-      if ((heartbeat+4000) < millis() ) { // Check if command signal has been sent within the last 4 seconds.
-        Serial.printf("Stopping. Disconnected for: '%d'ms\n", millis() - heartbeat); // Notify and stop motors if no signal.
+// Failsafe, called from loop(): stop if no command was received within the last 4 seconds.
+// Only acts (and logs) once, when the Scout isn't already stopped.
+void checkFailsafe()
+{
+    std::lock_guard<std::mutex> lock(motorLock);
+    unsigned long silence = millis() - heartbeat; // Unsigned, so millis() wrapping around is fine
+    if (silence > 4000 && (motorsRunning || actstate != stp)) {
+        Serial.printf("Stopping. Disconnected for: '%lu'ms\n", silence); // Notify and stop motors if no signal.
         actstate = stp;
         setMotors(0, 0);
-      }
     }
 }
