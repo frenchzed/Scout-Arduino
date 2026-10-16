@@ -356,6 +356,11 @@ static const char PROGMEM INDEX_HTML[] = R"rawliteral(
     var currentcommand=0;
     var oldcommand=0;
     var commandcounter=0;
+    function sendCommand(command){
+      try{fetch(document.location.origin+'/control?var=car&val='+command);}catch(e){} // Send the command for controls.
+      oldcommand = command;
+      commandcounter = 0;
+    }
     window.setInterval(function(){
       if (((keyforward) && (keyleft)) || ((keybackward) && (keyleft)) || (keyleft)) {currentcommand = 3;} // Turn Left
       else if (((keyforward) && (keyright)) || ((keybackward) && (keyright)) || (keyright)) {currentcommand = 4;} // Turn Right
@@ -363,11 +368,17 @@ static const char PROGMEM INDEX_HTML[] = R"rawliteral(
       else if (keybackward) {currentcommand = 2;} // Set Direction Backward
       else {currentcommand = 5;} // Stop
       if ((currentcommand != oldcommand) || (commandcounter > 30)){ // Limit commands to only send on new input or 3 second interval.
-        try{fetch(document.location.origin+'/control?var=car&val='+currentcommand);}catch(e){} // Send the command for controls. 
-        oldcommand = currentcommand;
-        commandcounter = 0;}
+        sendCommand(currentcommand);}
       else {commandcounter++;} //Increment non-send command counter.
     }, 100);
+    //Stop if the page loses focus or is hidden. The keyup may never arrive (e.g. switching window while holding a key),
+    //and the 3 second resend above would otherwise keep the Scout driving forever.
+    function releaseAll(){
+      keyforward = 0; keybackward = 0; keyleft = 0; keyright = 0;
+      sendCommand(5);
+    }
+    window.addEventListener('blur', releaseAll);
+    document.addEventListener('visibilitychange', function(){ if (document.hidden) {releaseAll();} });
     </script>
     </body>
 </html>
