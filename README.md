@@ -47,8 +47,9 @@ Espressif's `CameraWebServer` example in
 - Uses the new LEDC API (`ledcAttachChannel()`, and `ledcWrite()` by pin instead of by channel).
 - Motor PWM runs at 1000 Hz. The original asked for 8000 Hz at 16-bit resolution, which the hardware
   cannot do; core 1.0.6 silently ran it at about 1220 Hz instead.
-- Explicit PWM channels 2, 3 and 4, so the motors and LED never collide with the camera XCLK on
-  channel/timer 0.
+- Explicit PWM channels 2, 3 and 4. The core maps channels 0 to 7 to the ESP32's high-speed LEDC
+  group, while the camera XCLK uses the low-speed group (timer 0, channel 0), so they can't collide.
+  Channel 8 would: it maps to low-speed channel 0.
 - Camera config is zero-initialised and uses `grab_mode` and `fb_location` (`CAMERA_GRAB_LATEST`
   for lower latency when PSRAM is present). Uses the renamed `pin_sccb_*` fields.
 - Removes the `dl_lib` dependency, which no longer exists in core 3.x. `/capture` now returns the

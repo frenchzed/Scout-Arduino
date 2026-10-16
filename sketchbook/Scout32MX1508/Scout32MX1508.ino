@@ -110,7 +110,8 @@ extern const int MotorRightReverse = 14; // RR GPIO Pin
 extern const int LEDPIN = 4; // ESP32-CAM Integrated LED on GPIO4 - WROVER change to GPIO2
 
 //PWM Channels
-//Explicit channels so we never collide with the camera XCLK (LEDC_CHANNEL_0 / LEDC_TIMER_0)
+//Channels 0-7 are the ESP32's high-speed LEDC group, the camera XCLK uses the low-speed group
+//(LEDC_TIMER_0 / LEDC_CHANNEL_0), so they can't collide. Avoid channel 8: it maps to low-speed channel 0.
 const int MotorLeftPWM = 2; // Left Motor PWM Channel
 const int MotorRightPWM = 3; // Right Motor PWM Channel
 const int LEDPWM = 4; // LED PWM Channel
