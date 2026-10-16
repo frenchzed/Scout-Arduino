@@ -253,14 +253,15 @@ static esp_err_t cmd_handler(httpd_req_t *req)
     {
         Serial.println("framesize");
         val = constrain(val, 0, FrameSizeCount - 1);
-        if(s->pixformat == PIXFORMAT_JPEG) res = s->set_framesize(s, FrameSizes[val]);
+        if(!s) res = -1; // No camera
+        else if(s->pixformat == PIXFORMAT_JPEG) res = s->set_framesize(s, FrameSizes[val]);
     }
     else if(!strcmp(variable, "quality")) 
     {
       Serial.println("quality");
       if      (val > 63) val = 63;   // Same range as the web UI slider. Lower is better quality but larger frames.
       else if (val < 10) val = 10;
-      res = s->set_quality(s, val);
+      res = s ? s->set_quality(s, val) : -1; // -1: no camera
     }
     //Remote Control
     else if(!strcmp(variable, "flash")) 
@@ -308,12 +309,14 @@ static esp_err_t status_handler(httpd_req_t *req){
     char * p = json_response;
     *p++ = '{';
 
-    int framesize = 0; // Report the slider position, not the framesize_t value
-    for (int i = 0; i < FrameSizeCount; i++) {
-      if (FrameSizes[i] == s->status.framesize) framesize = i;
+    if (s) { // NULL if the camera failed to initialise
+      int framesize = 0; // Report the slider position, not the framesize_t value
+      for (int i = 0; i < FrameSizeCount; i++) {
+        if (FrameSizes[i] == s->status.framesize) framesize = i;
+      }
+      p+=sprintf(p, "\"framesize\":%d,", framesize);
+      p+=sprintf(p, "\"quality\":%u,", s->status.quality);
     }
-    p+=sprintf(p, "\"framesize\":%d,", framesize);
-    p+=sprintf(p, "\"quality\":%u,", s->status.quality);
     p+=sprintf(p, "\"speed\":%d,", speed / endpoint);
     p+=sprintf(p, "\"trim\":%d,", trim / 8);
     p+=sprintf(p, "\"flash\":%d", lights);

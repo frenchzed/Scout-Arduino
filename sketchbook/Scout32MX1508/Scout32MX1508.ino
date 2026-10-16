@@ -178,18 +178,19 @@ void setup()
   // camera init
   esp_err_t err = esp_camera_init(&config);
   if (err != ESP_OK) {
-    Serial.printf("Camera init failed with error 0x%x", err);
-    return;
+    // Keep going without video, so the Scout can still be driven
+    Serial.printf("Camera init failed with error 0x%x, continuing without video\n", err);
+  } else {
+    //drop down frame size for higher initial frame rate
+    sensor_t * s = esp_camera_sensor_get();
+    s->set_framesize(s, FRAMESIZE_QVGA);
+    s->set_vflip(s, 1);
+    s->set_hmirror(s, 1);
+    s->set_brightness(s, 0);     // -2 to 2
+    s->set_contrast(s, 1);       // -2 to 2
+    s->set_saturation(s, 1);     // -2 to 2
+    s->set_gainceiling(s, (gainceiling_t)2);  // 0 to 6
   }
-  //drop down frame size for higher initial frame rate
-  sensor_t * s = esp_camera_sensor_get();
-  s->set_framesize(s, FRAMESIZE_QVGA);
-  s->set_vflip(s, 1);
-  s->set_hmirror(s, 1);
-  s->set_brightness(s, 0);     // -2 to 2
-  s->set_contrast(s, 1);       // -2 to 2
-  s->set_saturation(s, 1);     // -2 to 2
-  s->set_gainceiling(s, (gainceiling_t)2);  // 0 to 6
 
   
   // Initialize Motor and LED Drivers
