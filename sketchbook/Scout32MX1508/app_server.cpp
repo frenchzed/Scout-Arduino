@@ -191,11 +191,15 @@ static esp_err_t cmd_handler(httpd_req_t *req)
     else if(!strcmp(variable, "quality")) 
     {
       Serial.println("quality");
+      if      (val > 63) val = 63;   // Same range as the web UI slider. Lower is better quality but larger frames.
+      else if (val < 10) val = 10;
       res = s->set_quality(s, val);
     }
     //Remote Control
     else if(!strcmp(variable, "flash")) 
     {
+      if      (val > 255) val = 255; // 8-bit LED PWM. ledcWrite() takes a uint32_t, so negative values would mean full on.
+      else if (val <   0) val = 0;
       lights = val;
       ledcWrite(LEDPIN,lights);
     }
