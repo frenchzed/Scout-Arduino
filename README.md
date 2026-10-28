@@ -186,8 +186,9 @@ The sketch includes an alternative camera pin block for ESP32-WROVER boards. To 
 
 ## Troubleshooting
 
-- **`Camera init failed with error 0x...`**: check the camera ribbon cable and the board selection.
-  An unstable power supply can also cause this.
+- **`Camera init failed with error 0x...`** on serial, or **Camera not available** on the web page:
+  check the camera ribbon cable and the board selection. An unstable power supply can also cause
+  this. The rover can still be driven without the camera.
 - **Resets or brownouts when the motors start**: the motors pull the supply voltage down. Use a
   stronger 5 V source or add a capacitor across the supply. (The firmware already disables the
   brownout detector.)

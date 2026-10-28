@@ -337,6 +337,7 @@ static esp_err_t status_handler(httpd_req_t *req){
     char * p = json_response;
     *p++ = '{';
 
+    p+=sprintf(p, "\"camera\":%d,", s ? 1 : 0); // The page shows a message instead of the video when 0
     if (s) { // NULL if the camera failed to initialise
       int framesize = 0; // Report the slider position, not the framesize_t value
       for (int i = 0; i < FrameSizeCount; i++) {
@@ -369,6 +370,7 @@ static const char PROGMEM INDEX_HTML[] = R"rawliteral(
       section table{width:400px;margin:auto;padding:0;}
       section img{width:400px;margin:auto;display:block;padding:0;}
       #stream{object-fit:contain;} /* Keep the 4:3 video's aspect ratio in the square (rotatable) frame */
+      #nocam{display:none;width:400px;height:400px;margin:auto;align-items:center;justify-content:center;text-align:center;line-height:1.5;background:#363636;color:#EFEFEF;}
       figure{margin:0;padding:0;}
       tr{margin:0;}
       button{display:block;width:128px;height:64px;margin:2px 0;border:0;color:#fff;background:#734CA7;border-radius:8px;outline:0}
@@ -376,6 +378,7 @@ static const char PROGMEM INDEX_HTML[] = R"rawliteral(
       button{-webkit-touch-callout:none;-webkit-user-select:none;-khtml-user-select:none;-moz-user-select:none;user-select:none;}
       button.lr{height:136px;}
       input[type=range]{-webkit-appearance:none;width:100%;height:24px;background:#363636;margin:2px 0;}
+      input[type=range]:disabled{opacity:.3}
       input[type=range]:focus{outline:0}input[type=range]::-webkit-slider-runnable-track{width:100%;height:4px;cursor:pointer;background:#EFEFEF;border-radius:0;border:0 solid #EFEFEF}
       input[type=range]::-webkit-slider-thumb{border:1px solid rgba(0,0,30,0);height:32px;width:32px;border-radius:50px;background:#734CA7;cursor:pointer;-webkit-appearance:none;margin-top:-14px}
       input[type=range]:focus::-webkit-slider-runnable-track{background:#EFEFEF}
@@ -389,6 +392,7 @@ static const char PROGMEM INDEX_HTML[] = R"rawliteral(
      <figure>
       <div id="stream-container" class="image-container">
       <img width="400px" height="400px" id="stream" src="">
+      <div id="nocam">Camera not available.<br>Check the camera ribbon cable and restart the Scout.</div>
       </div>
     </figure>
       <section id="buttons">
@@ -420,12 +424,20 @@ static const char PROGMEM INDEX_HTML[] = R"rawliteral(
   }
    // Functions to control streaming
   var source = document.getElementById('stream');
-  source.src = document.location.origin+':81/stream?token='+token;
+  var streamURL = document.location.origin+':81/stream?token='+token;
+  //Without a camera, show a message instead of the video, and disable the sliders that only affect the video.
+  function noCamera(){
+    source.style.display = 'none';
+    document.getElementById('nocam').style.display = 'flex';
+    document.getElementById('quality').disabled = true;
+    document.getElementById('framesize').disabled = true;
+  }
   //Sync the sliders with the Scout's current settings, which survive a page reload.
-  //The JSON keys match the slider ids.
+  //The JSON keys match the slider ids. Start the video once we know there is a camera.
   fetch(document.location.origin+'/status?token='+token).then(checkResponse).then(function(r){return r.json();}).then(function(st){
     for (var k in st) {var el = document.getElementById(k); if (el) {el.value = st[k];}}
-  }).catch(function(e){});
+    if (st.camera === 0) {noCamera();} else {source.src = streamURL;}
+  }).catch(function(e){source.src = streamURL;}); // Status unavailable: try the video anyway
   //Camera Rotation Fix
   var rotation = 0;
   function rotateImg() {
