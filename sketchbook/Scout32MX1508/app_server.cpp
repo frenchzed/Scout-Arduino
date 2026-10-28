@@ -20,6 +20,7 @@ unsigned long heartbeat = 0; // millis() of the last command, for the failsafe
 #include "img_converters.h"
 #include "Arduino.h"
 #include <mutex>
+#include "esp_random.h"
 
 // Resolution slider positions 0-6, as in upstream v2.3 on core 1.0.6.
 // Mapped by name because core 3.x inserted sizes (128X128, 320X320) into framesize_t, shifting the numbers.
@@ -41,6 +42,32 @@ static const char* _STREAM_BOUNDARY = "\r\n--" PART_BOUNDARY "\r\n";
 static const char* _STREAM_PART = "Content-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n";
 httpd_handle_t stream_httpd = NULL;
 httpd_handle_t camera_httpd = NULL;
+
+// Access token, a new random one on every boot. The page gets it when it's served and adds it to every request,
+// so other web sites open in the same browser can't drive the Scout or watch the camera (they can't read the page).
+// It doesn't stop someone who can load the page themselves: use a Wi-Fi password for that.
+static char token[33];
+static const char* TOKEN_MARKER = "%TOKEN%"; // Replaced with the token when INDEX_HTML is served
+
+// Sends 403 and returns false unless the request's query has token=<token>.
+static bool checkToken(httpd_req_t *req){
+    char query[128];
+    char given[sizeof(token)] = {0,};
+    size_t len = httpd_req_get_url_query_len(req);
+    if (len == 0 || len >= sizeof(query) ||
+        httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
+        httpd_query_key_value(query, "token", given, sizeof(given)) != ESP_OK) { // Also fails if too long
+        memset(given, 0, sizeof(given));
+    }
+    unsigned char diff = 0;
+    for (size_t i = 0; i < sizeof(token); i++) diff |= given[i] ^ token[i]; // Includes the terminator, so length counts
+    if (diff || !token[0]) {
+        httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Missing or old token, reload the page");
+        return false;
+    }
+    return true;
+}
+
 static size_t jpg_encode_stream(void * arg, size_t index, const void* data, size_t len){
     jpg_chunking_t *j = (jpg_chunking_t *)arg;
     if(!index){
@@ -54,6 +81,7 @@ static size_t jpg_encode_stream(void * arg, size_t index, const void* data, size
 }
 
 static esp_err_t capture_handler(httpd_req_t *req){
+    if (!checkToken(req)) return ESP_FAIL;
     camera_fb_t * fb = NULL;
     esp_err_t res = ESP_OK;
 
@@ -85,6 +113,7 @@ static esp_err_t stream_handler(httpd_req_t *req){
     uint8_t * _jpg_buf = NULL;
     char part_buf[64];
 
+    if (!checkToken(req)) return ESP_FAIL;
     res = httpd_resp_set_type(req, _STREAM_CONTENT_TYPE);
     if(res != ESP_OK){
         return res;
@@ -208,6 +237,7 @@ static void car(int val)
 
 static esp_err_t cmd_handler(httpd_req_t *req)
 {
+    if (!checkToken(req)) return ESP_FAIL;
     char*  buf;
     size_t buf_len;
     char variable[32] = {0,};
@@ -300,6 +330,7 @@ static esp_err_t cmd_handler(httpd_req_t *req)
 }
 
 static esp_err_t status_handler(httpd_req_t *req){
+    if (!checkToken(req)) return ESP_FAIL;
     static char json_response[1024];
 
     sensor_t * s = esp_camera_sensor_get();
@@ -364,22 +395,35 @@ static const char PROGMEM INDEX_HTML[] = R"rawliteral(
         <table>
         <tr><td align="center"><button id="forward" onpointerdown="document.dispatchEvent(fwdpress);" onpointerup="document.dispatchEvent(fwdrelease);" onpointerleave="document.dispatchEvent(fwdrelease);">Forward</button></td><td align="center" rowspan="2"><button class="lr" id="turnleft" onpointerdown="document.dispatchEvent(leftpress);" onpointerup="document.dispatchEvent(leftrelease);" onpointerleave="document.dispatchEvent(leftrelease);">Left</button></td><td align="center" rowspan="2"><button class="lr" id="turnright" onpointerdown="document.dispatchEvent(rightpress);" onpointerup="document.dispatchEvent(rightrelease);" onpointerleave="document.dispatchEvent(rightrelease);">Right</button></td></tr>
         <tr><td align="center"><button id="backward"  onpointerdown="document.dispatchEvent(backpress);" onpointerup="document.dispatchEvent(backrelease);" onpointerleave="document.dispatchEvent(backrelease);">Backward</button></td></tr>
-        <tr><td align="center">Speed</td><td align="center" colspan="2"><input type="range" id="speed" min="0" max="8" value="8" onchange="fetch(document.location.origin+'/control?var=speed&val='+this.value).catch(function(e){});"></td></tr>
-        <tr><td align="center">Trim</td><td align="center" colspan="2"><input type="range" id="trim" min="-1024" max="1024" value="0" onchange="fetch(document.location.origin+'/control?var=trim&val='+this.value).catch(function(e){});"></td></tr>
-        <tr><td align="center">Lights</td><td align="center" colspan="2"><input type="range" id="flash" min="0" max="255" value="10" onchange="fetch(document.location.origin+'/control?var=flash&val='+this.value).catch(function(e){});"></td></tr>
-        <tr><td align="center">Quality</td><td align="center" colspan="2"><input type="range" id="quality" min="10" max="63" value="10" onchange="fetch(document.location.origin+'/control?var=quality&val='+this.value).catch(function(e){});"></td></tr>
-        <tr><td align="center">Resolution</td><td align="center" colspan="2"><input type="range" id="framesize" min="0" max="6" value="5" onchange="fetch(document.location.origin+'/control?var=framesize&val='+this.value).catch(function(e){});"></td></tr>
+        <tr><td align="center">Speed</td><td align="center" colspan="2"><input type="range" id="speed" min="0" max="8" value="8" onchange="control('speed', this.value);"></td></tr>
+        <tr><td align="center">Trim</td><td align="center" colspan="2"><input type="range" id="trim" min="-1024" max="1024" value="0" onchange="control('trim', this.value);"></td></tr>
+        <tr><td align="center">Lights</td><td align="center" colspan="2"><input type="range" id="flash" min="0" max="255" value="10" onchange="control('flash', this.value);"></td></tr>
+        <tr><td align="center">Quality</td><td align="center" colspan="2"><input type="range" id="quality" min="10" max="63" value="10" onchange="control('quality', this.value);"></td></tr>
+        <tr><td align="center">Resolution</td><td align="center" colspan="2"><input type="range" id="framesize" min="0" max="6" value="5" onchange="control('framesize', this.value);"></td></tr>
         <tr><td align="center">Rotation</td><td align="center" colspan="2"><input type="button" value="Rotate Cam" id="rotate" onclick="rotateImg()"></td></tr>
         </table>
       </section>         
     </section>
     <script>  
+  //Access token, filled in by the Scout when it serves this page. Every request below needs it.
+  var token = '%TOKEN%';
+  //After a reboot the Scout has a new token and answers 403: reload the page to get it.
+  //Only once the token has worked, so a page that never had a valid token can't keep reloading.
+  var tokenWorked = false;
+  function checkResponse(r){
+    if (r.ok) {tokenWorked = true;}
+    else if ((r.status == 403) && tokenWorked) {tokenWorked = false; location.reload();}
+    return r;
+  }
+  function control(variable, value){
+    fetch(document.location.origin+'/control?var='+variable+'&val='+value+'&token='+token).then(checkResponse).catch(function(e){});
+  }
    // Functions to control streaming
   var source = document.getElementById('stream');
-  source.src = document.location.origin+':81/stream';
+  source.src = document.location.origin+':81/stream?token='+token;
   //Sync the sliders with the Scout's current settings, which survive a page reload.
   //The JSON keys match the slider ids.
-  fetch(document.location.origin+'/status').then(function(r){return r.json();}).then(function(st){
+  fetch(document.location.origin+'/status?token='+token).then(checkResponse).then(function(r){return r.json();}).then(function(st){
     for (var k in st) {var el = document.getElementById(k); if (el) {el.value = st[k];}}
   }).catch(function(e){});
   //Camera Rotation Fix
@@ -421,7 +465,7 @@ static const char PROGMEM INDEX_HTML[] = R"rawliteral(
     var oldcommand=0;
     var commandcounter=0;
     function sendCommand(command){
-      fetch(document.location.origin+'/control?var=car&val='+command).catch(function(e){}); // Send the command for controls.
+      control('car', command); // Send the command for controls.
       oldcommand = command;
       commandcounter = 0;
     }
@@ -450,7 +494,18 @@ static const char PROGMEM INDEX_HTML[] = R"rawliteral(
 
 static esp_err_t index_handler(httpd_req_t *req){
     httpd_resp_set_type(req, "text/html");
-    return httpd_resp_send(req, (const char *)INDEX_HTML, strlen(INDEX_HTML));
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store"); // A cached page would carry an old token
+    // Send the page in three chunks: up to the marker, the token, then the rest.
+    const char *page = (const char *)INDEX_HTML;
+    const char *marker = strstr(page, TOKEN_MARKER);
+    if (!marker) return httpd_resp_send(req, page, strlen(page));
+    const char *rest = marker + strlen(TOKEN_MARKER);
+    if (httpd_resp_send_chunk(req, page, marker - page) != ESP_OK ||
+        httpd_resp_send_chunk(req, token, strlen(token)) != ESP_OK ||
+        httpd_resp_send_chunk(req, rest, strlen(rest)) != ESP_OK) {
+        return ESP_FAIL;
+    }
+    return httpd_resp_send_chunk(req, NULL, 0);
 }
 
 // Finally, if all is well with the camera, encoding, and all else, here it is, the actual camera server.
@@ -458,6 +513,12 @@ static esp_err_t index_handler(httpd_req_t *req){
 void startCameraServer()
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+
+    // New access token. Wi-Fi is up by now, so esp_fill_random() gives true random numbers.
+    uint8_t bytes[16];
+    esp_fill_random(bytes, sizeof(bytes));
+    for (int i = 0; i < 16; i++) sprintf(token + 2 * i, "%02x", bytes[i]);
+    Serial.printf("Access token: %s\n", token); // For using /stream or /capture directly
 
     httpd_uri_t index_uri = {
         .uri       = "/",

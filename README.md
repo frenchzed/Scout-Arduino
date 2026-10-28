@@ -57,8 +57,10 @@ Espressif's `CameraWebServer` example in
 - Maps the Resolution slider to frame sizes by name. Core 3.x renumbered the camera frame sizes, so the
   upstream slider values would select different sizes. The camera now starts at CIF, the largest size
   the slider offers, so its JPEG buffers are big enough for every choice.
+- Requests need an access token, a new random one on every boot, which the web page gets when it
+  loads. Other web sites open in the same browser can no longer drive the rover or watch the camera.
 
-Driving behaviour, the web UI and the pinout are unchanged from upstream v2.3.
+The pinout and the controls are the same as upstream v2.3.
 
 ## Hardware
 
@@ -166,8 +168,13 @@ The page also has these controls:
 **Failsafe:** if the rover receives no command for **4 seconds**, for example because the browser
 closed or Wi-Fi dropped, it stops the motors.
 
-The video stream is also available on its own at `http://192.168.4.1:81/stream`, and a single
-still frame at `http://192.168.4.1/capture`.
+The video stream is also available on its own at `http://192.168.4.1:81/stream?token=...`, and a
+single still frame at `http://192.168.4.1/capture?token=...`. The rover prints the token on the
+serial port at boot (`Access token: ...`), and it changes on every boot. If the rover reboots while
+the page is open, the page reloads itself to get the new one.
+
+The token only stops other web sites. Anyone on the same Wi-Fi network can still open the page and
+drive, so in access point mode set a `password` (at least 8 characters) if that matters.
 
 ## ESP32-WROVER boards
 
