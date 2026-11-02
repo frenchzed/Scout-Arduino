@@ -24,6 +24,9 @@ unsigned long heartbeat = 0; // millis() of the last command, for the failsafe
 #include <Preferences.h>
 #include <WiFi.h>
 #include "esp_system.h"
+#include <Update.h>
+#include "esp_ota_ops.h"
+#include "esp_app_desc.h"
 
 // Wi-Fi state, from startWiFi() in the ino
 extern const char* apName;
@@ -474,6 +477,111 @@ static void restartSoon()
     esp_timer_start_once(timer, 1000000); // Fails harmlessly if a restart is already on its way
 }
 
+// Firmware updates over Wi-Fi: POST /update?token=... with the firmware (.bin) as the body,
+// and the password in the X-OTA-Password header. Upload with tools/ota.py, or from the page.
+// The password goes in ota_password.h, next to this file, which git ignores so it stays out of the repo:
+//   #define OTA_PASSWORD "a long password"
+// Without it, updates over Wi-Fi are disabled.
+#if __has_include("ota_password.h")
+#include "ota_password.h"
+#endif
+#ifndef OTA_PASSWORD
+#define OTA_PASSWORD ""
+#endif
+static const char *otaPassword = OTA_PASSWORD;
+
+// A new firmware has to be confirmed, or the bootloader goes back to the previous one at the next restart.
+// It's confirmed when the page (or tools/ota.py) loads its status, which shows it can be reached.
+// If that doesn't happen within 5 minutes, it restarts into the previous firmware, so an update that
+// breaks Wi-Fi or the web server undoes itself. A firmware that crashes before then goes back straight away.
+extern "C" bool verifyRollbackLater() { return true; } // Overrides the core's, which confirms it at startup
+static bool firmwarePending = false;
+static esp_timer_handle_t rollbackTimer = NULL;
+
+static void rollBack(void *)
+{
+    if (!firmwarePending) return;
+    Serial.println("The new firmware wasn't confirmed, going back to the previous one");
+    esp_ota_mark_app_invalid_rollback_and_reboot();
+}
+
+// Called once from setup(), when everything is running.
+void checkNewFirmware()
+{
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    esp_ota_img_states_t state;
+    if (esp_ota_get_state_partition(running, &state) != ESP_OK || state != ESP_OTA_IMG_PENDING_VERIFY) return;
+    firmwarePending = true;
+    Serial.printf("New firmware in %s: open the page to keep it, or the previous one comes back in 5 minutes\n", running->label);
+    esp_timer_create_args_t args = {};
+    args.callback = rollBack;
+    args.name = "rollback";
+    if (esp_timer_create(&args, &rollbackTimer) == ESP_OK) esp_timer_start_once(rollbackTimer, 5 * 60 * 1000000ULL);
+}
+
+static void confirmFirmware()
+{
+    if (!firmwarePending) return;
+    firmwarePending = false;
+    if (rollbackTimer) esp_timer_stop(rollbackTimer);
+    esp_ota_mark_app_valid_cancel_rollback();
+    Serial.println("New firmware confirmed");
+}
+
+static esp_err_t update_handler(httpd_req_t *req)
+{
+    if (!checkToken(req)) return ESP_FAIL;
+    // Compare the whole buffers, padded with zeros, so the time taken doesn't depend on where they differ
+    char given[65] = {0,};
+    char expected[65] = {0,};
+    if (httpd_req_get_hdr_value_str(req, "X-OTA-Password", given, sizeof(given)) != ESP_OK) memset(given, 0, sizeof(given));
+    strncpy(expected, otaPassword, sizeof(expected) - 1);
+    unsigned char diff = 0;
+    for (size_t i = 0; i < sizeof(given); i++) diff |= given[i] ^ expected[i];
+    if (!otaPassword[0] || strlen(otaPassword) >= sizeof(expected)) {
+        return httpd_resp_send_err(req, HTTPD_401_UNAUTHORIZED, "Updates over Wi-Fi are disabled: put a password (64 characters at most) in ota_password.h, see app_server.cpp");
+    }
+    if (diff) return httpd_resp_send_err(req, HTTPD_401_UNAUTHORIZED, "Wrong update password");
+    if (req->content_len == 0) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "No firmware");
+    if (!Update.begin(req->content_len)) { // Checks it fits in the other app partition
+        Serial.printf("Firmware update refused: %s\n", Update.errorString());
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, Update.errorString());
+    }
+    {
+        std::lock_guard<std::mutex> lock(motorLock);
+        car(5); // Commands wait until the update is over: this server handles one request at a time
+    }
+    Serial.printf("Updating the firmware, %u bytes\n", (unsigned)req->content_len);
+
+    const char *error = NULL;
+    bool connected = true;
+    uint8_t *buf = (uint8_t *)malloc(4096); // Not on the server task's small stack
+    if (!buf) error = "Out of memory";
+    size_t got = 0;
+    int timeouts = 0;
+    while (!error && got < req->content_len) {
+        int r = httpd_req_recv(req, (char *)buf, min((size_t)4096, req->content_len - got));
+        if (r == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts <= 3) continue;
+        if (r <= 0) { error = "Upload interrupted"; connected = false; break; }
+        timeouts = 0;
+        if (Update.write(buf, r) != (size_t)r) error = Update.errorString(); // E.g. not a firmware file
+        got += r;
+    }
+    free(buf);
+    if (!error && !Update.end()) error = Update.errorString(); // Checks the image, then boots it next time
+    if (error) {
+        Serial.printf("Firmware update failed: %s\n", error);
+        Update.abort();
+        if (!connected) return ESP_FAIL;
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_send(req, error, HTTPD_RESP_USE_STRLEN);
+    }
+    Serial.println("Firmware updated, restarting");
+    esp_err_t res = httpd_resp_send(req, "Updated, restarting", HTTPD_RESP_USE_STRLEN);
+    restartSoon();
+    return res;
+}
+
 // Wi-Fi settings from the page: POST /wifi?token=... with a form body. Saves them, then restarts to apply them.
 //   ssid, pass: the network to join at boot (pass is optional). An empty ssid forgets it: the Scout runs its own network.
 //   appass: the password of the Scout's own network, empty for an open network.
@@ -531,6 +639,7 @@ static esp_err_t wifi_handler(httpd_req_t *req)
 
 static esp_err_t status_handler(httpd_req_t *req){
     if (!checkToken(req)) return ESP_FAIL;
+    confirmFirmware(); // The page could load: keep a new firmware
     static char json_response[1024];
 
     sensor_t * s = esp_camera_sensor_get();
@@ -555,6 +664,12 @@ static esp_err_t status_handler(httpd_req_t *req){
     p+=sprintf(p, "\"apName\":"); p+=jsonString(p, apName); *p++ = ',';
     p+=sprintf(p, "\"hostname\":"); p+=jsonString(p, hostname); *p++ = ',';
     p+=sprintf(p, "\"appassSet\":%d,", savedWifiSetting("ap_pass", apPassword).length() > 0);
+    // Identifies the build, tools/ota.py checks the update is running. The start of the ELF's SHA-256, read directly:
+    // esp_app_get_elf_sha256() stops at 9 characters (CONFIG_APP_RETRIEVE_LEN_ELF_SHA).
+    const uint8_t *elf = esp_app_get_description()->app_elf_sha256;
+    p+=sprintf(p, "\"firmware\":\"");
+    for (int i = 0; i < 8; i++) p+=sprintf(p, "%02x", elf[i]);
+    p+=sprintf(p, "\",");
     p+=sprintf(p, "\"flash\":%d", lights);
     *p++ = '}';
     *p++ = 0;
@@ -660,6 +775,13 @@ void startCameraServer()
         .user_ctx  = NULL
     };
 
+    httpd_uri_t update_uri = {
+        .uri       = "/update",
+        .method    = HTTP_POST,
+        .handler   = update_handler,
+        .user_ctx  = NULL
+    };
+
     httpd_uri_t wifi_uri = {
         .uri       = "/wifi",
         .method    = HTTP_POST,
@@ -682,6 +804,7 @@ void startCameraServer()
         httpd_register_uri_handler(camera_httpd, &status_uri);
         httpd_register_uri_handler(camera_httpd, &capture_uri);
         httpd_register_uri_handler(camera_httpd, &wifi_uri);
+        httpd_register_uri_handler(camera_httpd, &update_uri);
         httpd_register_uri_handler(camera_httpd, &file_uri);
     }
     config.uri_match_fn = NULL; // The stream server matches exactly

@@ -29,6 +29,8 @@ Updates since 2.3
 - Wi-Fi set up from the web page: join a network at boot, falling back to the Scout's own network (with an optional
   password) if it can't. Replaces the ap / ssid / password settings. Never waits forever, doesn't print passwords.
 - Hostname set before the Wi-Fi starts, as core 3.x only applies it then (upstream's was ignored).
+- Firmware updates over Wi-Fi (POST /update, password in ota_password.h), with two app partitions (partitions.csv).
+  A new firmware that isn't confirmed by loading the page within 5 minutes is rolled back.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
@@ -107,6 +109,7 @@ void startCameraServer();
 void checkFailsafe();
 void loadSettings();
 String savedWifiSetting(const char *key, const char *fallback);
+void checkNewFirmware();
 extern int lights; // Headlight brightness, defined in app_server.cpp
 
 //Define Motor Driver GPIO Pins
@@ -272,6 +275,7 @@ void setup()
 
   //Start Webserver
   startCameraServer();
+  checkNewFirmware(); // After an update: roll back unless the page confirms it
 
 }
 

@@ -70,6 +70,9 @@ Espressif's `CameraWebServer` example in
   could only do one or the other, chosen when building, and in client mode waited forever for the
   network and printed its password on the serial port.
 - Sets the hostname before starting Wi-Fi. Core 3.x only applies it then, so upstream's was ignored.
+- Firmware updates over Wi-Fi, protected by a password, with automatic rollback to the previous
+  firmware if the new one can't be reached. The flash is split into two app partitions
+  (`partitions.csv`), so the firmware can be at most 1.9 MB (it's about 1.1 MB).
 
 The pinout and the controls are the same as upstream v2.3.
 
@@ -161,6 +164,10 @@ arduino-cli monitor -p /dev/ttyUSB0 -c baudrate=115200
 
 On Linux you may need to be in the `dialout` (or `uucp`) group to access the serial port.
 
+Before the first upload, create the firmware update password file (see
+[Updating over Wi-Fi](#updating-over-wi-fi)). Without it, the firmware builds but can't be updated
+over Wi-Fi.
+
 ## Drive it
 
 1. Power the rover. When it is ready, the headlight LED **blinks 5 times**.
@@ -220,6 +227,44 @@ your network.
 The passwords are saved on the rover and never sent back to the page. If you forget the rover's
 password and it can't join your network, upload the firmware with *Erase All Flash Before Sketch
 Upload* enabled (see [Drive it](#drive-it)). This also resets the other settings.
+
+## Updating over Wi-Fi
+
+Once this firmware is on the rover, later versions can be uploaded over Wi-Fi.
+
+**The first upload of this version must be over USB.** It changes the flash layout to two app
+partitions, one running and one receiving updates. The saved settings are kept.
+
+**Set the password first.** Create `sketchbook/Scout32MX1508/ota_password.h`, which git ignores:
+
+```c
+#define OTA_PASSWORD "a long password"
+```
+
+Without it, updates over Wi-Fi are disabled. To change the password, edit the file and upload
+again: the new password applies once that firmware runs.
+
+**Upload** from a computer on the same network:
+
+```sh
+arduino-cli compile --fqbn esp32:esp32:esp32cam --output-dir build sketchbook/Scout32MX1508
+python3 tools/ota.py --url http://192.168.4.1 build/Scout32MX1508.ino.bin
+```
+
+`tools/ota.py` reads the password from `ota_password.h` (or the `OTA_PASSWORD` environment
+variable), uploads, waits for the rover to restart and checks it runs the new firmware. You can
+also use **Firmware update** at the bottom of the web page with the `.bin` file (in the Arduino
+IDE: *Sketch → Export Compiled Binary*).
+
+**If an update goes wrong, the rover goes back to the previous firmware by itself.** A new
+firmware has to be confirmed: loading the web page (or `tools/ota.py`) does that. If it crashes
+before then, the rover restarts into the previous firmware. If it runs but can't be reached, for
+example because it broke Wi-Fi, it does the same after 5 minutes. So after updating, load the
+page once: an update that is never confirmed is undone at the next restart.
+
+The build checks the firmware size against the *Partition Scheme* menu, but `partitions.csv` is
+used whatever the menu says. Select *Minimal SPIFFS* (or add `:PartitionScheme=min_spiffs` to the
+FQBN) for the check to use the real 1.9 MB limit.
 
 ## Editing the web page
 

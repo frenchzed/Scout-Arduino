@@ -56,6 +56,25 @@ function setApPassword(){
   saveWifi({appass: appass}, appass ? 'Set this password for the Scout\'s own network?' : 'Remove the password of the Scout\'s own network?',
     'Saved. The Scout is restarting. Its own network ' + wifiInfo.apName + (appass ? ' now needs this password.' : ' is now open.'));
 }
+//Firmware update. Once the Scout is back, the driving commands get a 403 and the page reloads,
+//which loads the status and so confirms the new firmware.
+function updateFirmware(){
+  var file = document.getElementById('fwfile').files[0];
+  var msg = document.getElementById('fwmsg');
+  if (!file) {msg.textContent = 'Choose the firmware file.'; return;}
+  if (!confirm('Update the firmware with ' + file.name + '?\n\nThe Scout will stop and restart.')) {return;}
+  var x = new XMLHttpRequest();
+  x.open('POST', document.location.origin+'/update?token='+token);
+  x.setRequestHeader('X-OTA-Password', document.getElementById('fwpass').value);
+  x.upload.onprogress = function(e){ if (e.lengthComputable) {msg.textContent = 'Uploading, ' + Math.round(100 * e.loaded / e.total) + '%';} };
+  x.onload = function(){
+    if (x.status == 403) {checkResponse({ok: false, status: 403}); return;}
+    msg.textContent = (x.status == 200) ? 'Updated. The Scout is restarting, this page reloads when it\'s back.' : x.responseText;
+  };
+  x.onerror = function(){ msg.textContent = "Couldn't reach the Scout."; };
+  msg.textContent = 'Uploading...';
+  x.send(file);
+}
 //Camera Rotation Fix. The Scout saves the rotation with the other settings.
 var rotation = 0;
 function showRotation() {

@@ -28,7 +28,7 @@
         <tr><td align="center">Rotation</td><td align="center" colspan="2"><input type="button" value="Rotate Cam" id="rotate" onclick="rotateImg()"></td></tr>
         </table>
       </section>
-      <details id="wifibox">
+      <details id="wifibox" class="panel">
         <summary>Wi-Fi</summary>
         <p id="wifistate"></p>
         <h4>Join a network</h4>
@@ -43,7 +43,17 @@
         <label>Password <input id="appass" type="password" maxlength="63"></label>
         <button onclick="setApPassword()">Set</button>
         <p>Saving restarts the Scout. To reset these, upload the firmware with "Erase All Flash" enabled.</p>
-        <p id="wifimsg"></p>
+        <p id="wifimsg" class="message"></p>
+      </details>
+      <details id="fwbox" class="panel">
+        <summary>Firmware update</summary>
+        <p>Choose the firmware file (Scout32MX1508.ino.bin) and enter the update password, from ota_password.h.
+           The Scout stops and restarts. If this page can't load once it's back, the previous firmware comes back
+           within 5 minutes.</p>
+        <label>Firmware <input id="fwfile" type="file" accept=".bin"></label>
+        <label>Password <input id="fwpass" type="password"></label>
+        <button onclick="updateFirmware()">Update</button>
+        <p id="fwmsg" class="message"></p>
       </details>
     </section>
     <script>

@@ -4,14 +4,14 @@ section img{width:400px;margin:auto;display:block;padding:0;}
 #stream{object-fit:contain;} /* Keep the 4:3 video's aspect ratio in the square (rotatable) frame */
 #nocam{display:none;width:400px;height:400px;margin:auto;align-items:center;justify-content:center;text-align:center;line-height:1.5;background:#363636;color:#EFEFEF;}
 figure{margin:0;padding:0;}
-#wifibox{width:400px;margin:8px auto;line-height:1.5;}
-#wifibox summary{cursor:pointer;font-weight:bold;}
-#wifibox h4{margin:12px 0 0;}
-#wifibox p{margin:4px 0;}
-#wifibox label{display:flex;justify-content:space-between;align-items:center;margin:4px 0;}
-#wifibox input{width:260px;font-size:16px;} /* 16px: iOS Safari zooms into smaller fields */
-#wifibox button{display:inline-block;height:40px;margin:4px 8px 4px 0;}
-#wifimsg{font-weight:bold;}
+.panel{width:400px;margin:8px auto;line-height:1.5;}
+.panel summary{cursor:pointer;font-weight:bold;}
+.panel h4{margin:12px 0 0;}
+.panel p{margin:4px 0;}
+.panel label{display:flex;justify-content:space-between;align-items:center;margin:4px 0;}
+.panel input{width:260px;font-size:16px;} /* 16px: iOS Safari zooms into smaller fields */
+.panel button{display:inline-block;height:40px;margin:4px 8px 4px 0;}
+.message{font-weight:bold;}
 tr{margin:0;}
 button{display:block;width:128px;height:64px;margin:2px 0;border:0;color:#fff;background:#734CA7;border-radius:8px;outline:0}
 button{background:linear-gradient(to bottom,#856fa5 0%,#734ca7 50%,#673ba5 51%,#7f63a5 100%);box-shadow:0 2px 1px #15052D;}
