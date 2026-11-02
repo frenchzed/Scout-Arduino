@@ -45,6 +45,16 @@
         <p>Saving restarts the Scout. To reset these, upload the firmware with "Erase All Flash" enabled.</p>
         <p id="wifimsg" class="message"></p>
       </details>
+      <details id="pagepassbox" class="panel">
+        <summary>Page password</summary>
+        <p id="pagepassstate"></p>
+        <p>The browser asks for it when loading this page, which everything else needs. Any user name works.
+           At least 8 characters, leave it empty to stop asking. To reset it, upload the firmware with
+           "Erase All Flash" enabled.</p>
+        <label>Password <input id="pagepass" type="password" maxlength="63"></label>
+        <button onclick="setPagePassword()">Set</button>
+        <p id="pagepassmsg" class="message"></p>
+      </details>
       <details id="fwbox" class="panel">
         <summary>Firmware update</summary>
         <p>Choose the firmware file (Scout32MX1508.ino.bin) and enter the update password, from ota_password.h.

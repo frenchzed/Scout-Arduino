@@ -69,6 +69,7 @@ Espressif's `CameraWebServer` example in
   network again if it can't. Its own network can have a password, set from the page too. Upstream
   could only do one or the other, chosen when building, and in client mode waited forever for the
   network and printed its password on the serial port.
+- Optional page password (HTTP basic authentication), off by default, set from the page.
 - Sets the hostname before starting Wi-Fi. Core 3.x only applies it then, so upstream's was ignored.
 - Firmware updates over Wi-Fi, protected by a password, with automatic rollback to the previous
   firmware if the new one can't be reached. The flash is split into two app partitions
@@ -115,6 +116,7 @@ const char* homeSsid = "";           // a network to join at boot instead, empty
 const char* homePassword = "";
 const unsigned long joinTimeout = 15000; // ms to try joining it before starting the rover's own network
 const char* hostname = "Scout32";    // name shown in your router's list of devices
+const char* pagePassword = "";       // password the browser asks for to load the page, empty = none
 int channel = 11;                    // Wi-Fi channel of the rover's own network
 int maxconnection = 1;               // one driver at a time
 ```
@@ -202,8 +204,25 @@ single still frame at `http://192.168.4.1/capture?token=...`. The rover prints t
 serial port at boot (`Access token: ...`), and it changes on every boot. If the rover reboots while
 the page is open, the page reloads itself to get the new one.
 
-The token only stops other web sites. Anyone on the same Wi-Fi network can still open the page and
-drive, so set a password for the rover's network if that matters.
+The token only stops other web sites. Anyone who can reach the rover can still open the page and
+drive. If that matters, set a password for the rover's network, a page password, or both.
+
+### Page password
+
+The **Page password** section of the page makes the browser ask for a password before loading it.
+It's off by default. Any user name works, only the password is checked: 8 to 63 plain characters,
+or empty to stop asking. It applies straight away, without restarting.
+
+Only the page itself asks for it. Every other request, including the video, driving, the settings
+and firmware updates, needs the access token, which only the page gives out. The browser remembers
+the password until you close it, so the automatic reload after a reboot doesn't ask again.
+
+The password is sent unencrypted, like everything else on plain HTTP, so it only keeps out people
+who can't see the traffic. On the rover's own network, its Wi-Fi password encrypts the traffic.
+
+If you forget it, upload the firmware with *Erase All Flash Before Sketch Upload* enabled. This
+also resets the other settings. If a reverse proxy in front of the rover also uses basic
+authentication, use one or the other: the two passwords travel in the same header.
 
 ## Wi-Fi
 
@@ -252,7 +271,7 @@ python3 tools/ota.py --url http://192.168.4.1 build/Scout32MX1508.ino.bin
 ```
 
 `tools/ota.py` reads the password from `ota_password.h` (or the `OTA_PASSWORD` environment
-variable), uploads, waits for the rover to restart and checks it runs the new firmware. You can
+variable, and the page password from `SCOUT_PAGE_PASSWORD` if there is one), uploads, waits for the rover to restart and checks it runs the new firmware. You can
 also use **Firmware update** at the bottom of the web page with the `.bin` file (in the Arduino
 IDE: *Sketch → Export Compiled Binary*).
 

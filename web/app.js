@@ -28,15 +28,28 @@ function showWifi(st){
               st.wifi === 'fallback' ? "Couldn't join " + st.ssid + ', running ' + own + '.' : 'Running ' + own + '.';
   document.getElementById('wifistate').textContent = state;
 }
-function saveWifi(fields, question, done){
-  if (!confirm(question + '\n\nThe Scout will restart.')) {return;}
-  var msg = document.getElementById('wifimsg');
+//Saves settings with POST /settings, after asking. Wi-Fi changes restart the Scout.
+function saveSettings(fields, question, done, msgId, restarts, onSaved){
+  if (!confirm(question + (restarts ? '\n\nThe Scout will restart.' : ''))) {return;}
+  var msg = document.getElementById(msgId);
   var body = Object.keys(fields).map(function(k){return k + '=' + encodeURIComponent(fields[k]);}).join('&');
   msg.textContent = 'Saving...';
-  fetch(document.location.origin+'/wifi?token='+token, {method: 'POST', body: body,
+  fetch(document.location.origin+'/settings?token='+token, {method: 'POST', body: body,
     headers: {'Content-Type': 'application/x-www-form-urlencoded'}}).then(checkResponse).then(function(r){
-    return r.text().then(function(t){ msg.textContent = r.ok ? done : t; });
+    return r.text().then(function(t){ msg.textContent = r.ok ? done : t; if (r.ok && onSaved) {onSaved();} });
   }).catch(function(e){ msg.textContent = "Couldn't reach the Scout."; });
+}
+function saveWifi(fields, question, done){ saveSettings(fields, question, done, 'wifimsg', true); }
+function showPagePassword(st){
+  document.getElementById('pagepassstate').textContent = st.pagepassSet ? 'The page asks for a password.' : 'The page doesn\'t ask for a password.';
+}
+function setPagePassword(){
+  var pw = document.getElementById('pagepass').value;
+  var msg = document.getElementById('pagepassmsg');
+  if (pw.length > 0 && pw.length < 8) {msg.textContent = 'The password needs at least 8 characters.'; return;}
+  saveSettings({pagepass: pw}, pw ? 'Ask for this password when loading the page?' : 'Stop asking for a password when loading the page?',
+    pw ? 'Saved. The page asks for it from the next time it loads.' : 'Saved. The page no longer asks for a password.', 'pagepassmsg', false,
+    function(){ showPagePassword({pagepassSet: pw.length > 0}); });
 }
 function joinNetwork(){
   var ssid = document.getElementById('ssid').value;
@@ -92,6 +105,7 @@ fetch(document.location.origin+'/status?token='+token).then(checkResponse).then(
   for (var k in st) {var el = document.getElementById(k); if (el) {el.value = st[k];}}
   if (st.rotation !== undefined) {rotation = st.rotation; showRotation();}
   if (st.wifi !== undefined) {showWifi(st);}
+  if (st.pagepassSet !== undefined) {showPagePassword(st);}
   if (st.camera === 0) {noCamera();} else {source.src = streamURL;}
 }).catch(function(e){source.src = streamURL;}); // Status unavailable: try the video anyway
 // Functions for Controls via Keypress

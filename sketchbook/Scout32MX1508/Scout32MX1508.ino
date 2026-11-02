@@ -28,6 +28,7 @@ Updates since 2.3
 - Speed, trim, lights, quality, resolution and rotation are saved on the Scout (NVS) and restored at boot.
 - Wi-Fi set up from the web page: join a network at boot, falling back to the Scout's own network (with an optional
   password) if it can't. Replaces the ap / ssid / password settings. Never waits forever, doesn't print passwords.
+- Optional page password (HTTP basic authentication), off by default, set from the page.
 - Hostname set before the Wi-Fi starts, as core 3.x only applies it then (upstream's was ignored).
 - Firmware updates over Wi-Fi (POST /update, password in ota_password.h), with two app partitions (partitions.csv).
   A new firmware that isn't confirmed by loading the page within 5 minutes is rolled back.
@@ -51,6 +52,10 @@ const char* homeSsid = ""; // Leave blank to always start the Scout's own networ
 const char* homePassword = "";
 const unsigned long joinTimeout = 15000; // How long to try joining it, in milliseconds
 const char* hostname = "Scout32"; // Name shown in your router's list of devices
+
+// Password the browser asks for when loading the web page, set from the page too. Any user name works.
+// Leave blank for none, otherwise 8 to 63 plain characters.
+const char* pagePassword = "";
 
 //AP Settings
 int channel = 11; // Channel for AP Mode
@@ -108,7 +113,7 @@ int maxconnection = 1; // Only allow one at a time
 void startCameraServer();
 void checkFailsafe();
 void loadSettings();
-String savedWifiSetting(const char *key, const char *fallback);
+String savedStringSetting(const char *key, const char *fallback);
 void checkNewFirmware();
 extern int lights; // Headlight brightness, defined in app_server.cpp
 
@@ -152,13 +157,13 @@ bool wifiFallback = false; // Couldn't join wifiHome, so started the Scout's own
 // Retries the network only at the next boot.
 void startWiFi()
 {
-  String apPass = savedWifiSetting("ap_pass", apPassword);
-  wifiHome = savedWifiSetting("wifi_ssid", homeSsid);
+  String apPass = savedStringSetting("ap_pass", apPassword);
+  wifiHome = savedStringSetting("wifi_ssid", homeSsid);
   WiFi.persistent(false); // The settings live in the Scout's settings, the Wi-Fi driver doesn't need its own copy
   WiFi.setHostname(hostname); // Before WiFi.mode(), which is when core 3.x applies it
 
   if (wifiHome.length() > 0) {
-    String homePass = savedWifiSetting("wifi_pass", homePassword);
+    String homePass = savedStringSetting("wifi_pass", homePassword);
     Serial.printf("Joining Wi-Fi network '%s'", wifiHome.c_str());
     WiFi.mode(WIFI_STA);
     WiFi.begin(wifiHome.c_str(), homePass.c_str());

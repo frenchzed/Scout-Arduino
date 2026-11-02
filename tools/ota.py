@@ -9,12 +9,14 @@ firmware.bin is the sketch's .bin, e.g. from
 which writes build/Scout32MX1508.ino.bin.
 
 The password is read from sketchbook/Scout32MX1508/ota_password.h, or from the OTA_PASSWORD
-environment variable. Loading the Scout's status once it's back confirms the new firmware:
+environment variable. If the page has a password, set it in the SCOUT_PAGE_PASSWORD environment
+variable. Loading the Scout's status once it's back confirms the new firmware:
 without that, the Scout goes back to the previous one after 5 minutes.
 
 Only needs Python 3, no extra modules.
 """
 import argparse
+import base64
 import json
 import os
 import pathlib
@@ -47,7 +49,10 @@ def build_id(firmware):
 
 
 def get(url, timeout=5):
-    with urllib.request.urlopen(url, timeout=timeout) as r:
+    headers = {}
+    if os.environ.get("SCOUT_PAGE_PASSWORD"):  # Any user name works
+        headers["Authorization"] = "Basic " + base64.b64encode(b"scout:" + os.environ["SCOUT_PAGE_PASSWORD"].encode()).decode()
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
         return r.read().decode()
 
 

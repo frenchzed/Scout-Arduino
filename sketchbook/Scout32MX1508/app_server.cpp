@@ -27,11 +27,13 @@ unsigned long heartbeat = 0; // millis() of the last command, for the failsafe
 #include <Update.h>
 #include "esp_ota_ops.h"
 #include "esp_app_desc.h"
+#include "mbedtls/base64.h"
 
 // Wi-Fi state, from startWiFi() in the ino
 extern const char* apName;
 extern const char* apPassword;
 extern const char* hostname;
+extern const char* pagePassword;
 extern String wifiHome;
 extern bool wifiFallback;
 
@@ -312,10 +314,10 @@ void loadSettings()
     }
 }
 
-// Wi-Fi settings, saved by wifi_handler() in the same namespace, as strings. Read by startWiFi() at boot:
-// a key that was never saved gives the default from the sketch. Forgetting the network saves an empty name,
+// Wi-Fi and page password settings, saved by settings_handler() in the same namespace, as strings.
+// A key that was never saved gives the default from the sketch. Forgetting the network saves an empty name,
 // which overrides the sketch's default too.
-String savedWifiSetting(const char *key, const char *fallback)
+String savedStringSetting(const char *key, const char *fallback)
 {
     if (!openSettings() || !settings.isKey(key)) return String(fallback); // isKey(): getString() logs an error if missing
     return settings.getString(key, fallback);
@@ -582,11 +584,63 @@ static esp_err_t update_handler(httpd_req_t *req)
     return res;
 }
 
-// Wi-Fi settings from the page: POST /wifi?token=... with a form body. Saves them, then restarts to apply them.
+// Page password, asked by the browser (HTTP basic authentication) when it loads the page. Empty: none.
+// Only the page needs it: every other request needs the access token, which only the page gives out.
+// That also keeps the video working, as browsers don't ask for passwords for images from another port.
+static String pagePass;
+static const char* BASIC_REALM = "Basic realm=\"Scout32\", charset=\"UTF-8\"";
+
+// Returns true if there's no page password, or the request has it. Any user name is accepted.
+// Otherwise sends 401, which makes the browser ask for it, and returns false.
+static bool checkPagePassword(httpd_req_t *req)
+{
+    if (pagePass.length() == 0) return true;
+    char header[200];
+    unsigned char decoded[150] = {0,}; // user:password
+    size_t len = 0;
+    bool ok = false;
+    if (httpd_req_get_hdr_value_str(req, "Authorization", header, sizeof(header)) == ESP_OK &&
+        !strncmp(header, "Basic ", 6) &&
+        mbedtls_base64_decode(decoded, sizeof(decoded) - 1, &len, (const unsigned char *)header + 6, strlen(header + 6)) == 0) {
+        decoded[len] = 0;
+        const char *given = strchr((const char *)decoded, ':');
+        if (given) {
+            given++;
+            // Compare the whole padded buffers, so the time taken doesn't depend on where they differ
+            char a[64] = {0,}, b[64] = {0,};
+            strncpy(a, given, sizeof(a) - 1);
+            strncpy(b, pagePass.c_str(), sizeof(b) - 1);
+            unsigned char diff = strlen(given) != pagePass.length();
+            for (size_t i = 0; i < sizeof(a); i++) diff |= a[i] ^ b[i];
+            ok = !diff;
+        }
+    }
+    if (ok) return true;
+    httpd_resp_set_status(req, "401 Unauthorized");
+    httpd_resp_set_hdr(req, "WWW-Authenticate", BASIC_REALM);
+    httpd_resp_send(req, "Wrong or missing page password", HTTPD_RESP_USE_STRLEN);
+    return false;
+}
+
+// Passwords set from the page (the Scout's network, the page): empty, or 8 to 63 plain ASCII characters,
+// which Wi-Fi needs, and which browsers all send the same way for basic authentication.
+static const char* passwordError(const char *pw, const char *tooShort, const char *notPlain)
+{
+    size_t len = strlen(pw);
+    if (len > 0 && len < 8) return tooShort;
+    for (size_t i = 0; i < len; i++) {
+        if ((unsigned char)pw[i] < 32 || (unsigned char)pw[i] > 126) return notPlain;
+    }
+    return NULL;
+}
+
+// Settings from the page: POST /settings?token=... with a form body. Only the fields sent are changed:
 //   ssid, pass: the network to join at boot (pass is optional). An empty ssid forgets it: the Scout runs its own network.
 //   appass: the password of the Scout's own network, empty for an open network.
-// Only the fields sent are changed. Answers 400 with a message the page shows if a value isn't valid.
-static esp_err_t wifi_handler(httpd_req_t *req)
+//   pagepass: the page password, empty for none.
+// Wi-Fi changes restart the Scout to apply them, the page password applies straight away.
+// Answers 400 with a message the page shows if a value isn't valid.
+static esp_err_t settings_handler(httpd_req_t *req)
 {
     if (!checkToken(req)) return ESP_FAIL;
     char body[512];
@@ -602,35 +656,40 @@ static esp_err_t wifi_handler(httpd_req_t *req)
     }
     body[got] = 0;
 
-    char ssid[33], pass[65], appass[64]; // Wi-Fi limits: 32-byte network names, 64-character passwords, 63 for an AP
+    char ssid[33], pass[65], appass[64], pagepass[64]; // Wi-Fi limits: 32-byte network names, 64-character passwords, 63 for an AP
     int hasSsid = formValue(body, "ssid", ssid, sizeof(ssid));
     int hasPass = formValue(body, "pass", pass, sizeof(pass));
     int hasAppass = formValue(body, "appass", appass, sizeof(appass));
+    int hasPagepass = formValue(body, "pagepass", pagepass, sizeof(pagepass));
     const char *error = NULL;
     if (hasSsid < 0) error = "The network name can't be longer than 32 bytes";
     else if (hasPass < 0) error = "The network password can't be longer than 64 characters";
     else if (hasAppass < 0) error = "The Scout's password can't be longer than 63 characters";
+    else if (hasPagepass < 0) error = "The page password can't be longer than 63 characters";
     else if (hasPass && !hasSsid) error = "A network password needs a network name";
-    else if (!hasSsid && !hasAppass) error = "No settings";
-    else if (hasAppass) {
-        size_t len = strlen(appass);
-        if (len > 0 && len < 8) error = "The Scout's password needs at least 8 characters";
-        for (size_t i = 0; i < len && !error; i++) {
-            if ((unsigned char)appass[i] < 32 || (unsigned char)appass[i] > 126) error = "The Scout's password can only use plain letters, digits, spaces and symbols";
-        }
-    }
+    else if (!hasSsid && !hasAppass && !hasPagepass) error = "No settings";
+    if (!error && hasAppass) error = passwordError(appass, "The Scout's password needs at least 8 characters",
+                                                   "The Scout's password can only use plain letters, digits, spaces and symbols");
+    if (!error && hasPagepass) error = passwordError(pagepass, "The page password needs at least 8 characters",
+                                                     "The page password can only use plain letters, digits, spaces and symbols");
     if (error) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, error);
 
     if (!hasSsid || !ssid[0] || !hasPass) pass[0] = 0; // No password without a network
     bool saved = openSettings();
     if (saved && hasSsid) saved = saveString("wifi_ssid", ssid) && saveString("wifi_pass", pass);
     if (saved && hasAppass) saved = saveString("ap_pass", appass);
+    if (saved && hasPagepass) saved = saveString("page_pass", pagepass);
     if (!saved) {
         httpd_resp_set_status(req, "500 Internal Server Error");
         return httpd_resp_send(req, "Couldn't save the settings", HTTPD_RESP_USE_STRLEN);
     }
     if (hasSsid) Serial.printf("Saved Wi-Fi network '%s'\n", ssid);
     if (hasAppass) Serial.printf("Saved the Scout's network password (%s)\n", appass[0] ? "set" : "none");
+    if (hasPagepass) {
+        pagePass = pagepass;
+        Serial.printf("Saved the page password (%s)\n", pagepass[0] ? "set" : "none");
+    }
+    if (!hasSsid && !hasAppass) return httpd_resp_send(req, "Saved", HTTPD_RESP_USE_STRLEN);
     Serial.println("Restarting to apply the Wi-Fi settings");
     esp_err_t res = httpd_resp_send(req, "Saved, restarting", HTTPD_RESP_USE_STRLEN);
     restartSoon();
@@ -663,7 +722,8 @@ static esp_err_t status_handler(httpd_req_t *req){
     p+=sprintf(p, "\"ssid\":"); p+=jsonString(p, wifiHome.c_str()); *p++ = ',';
     p+=sprintf(p, "\"apName\":"); p+=jsonString(p, apName); *p++ = ',';
     p+=sprintf(p, "\"hostname\":"); p+=jsonString(p, hostname); *p++ = ',';
-    p+=sprintf(p, "\"appassSet\":%d,", savedWifiSetting("ap_pass", apPassword).length() > 0);
+    p+=sprintf(p, "\"appassSet\":%d,", savedStringSetting("ap_pass", apPassword).length() > 0);
+    p+=sprintf(p, "\"pagepassSet\":%d,", pagePass.length() > 0);
     // Identifies the build, tools/ota.py checks the update is running. The start of the ELF's SHA-256, read directly:
     // esp_app_get_elf_sha256() stops at 9 characters (CONFIG_APP_RETRIEVE_LEN_ELF_SHA).
     const uint8_t *elf = esp_app_get_description()->app_elf_sha256;
@@ -690,6 +750,7 @@ static const WebFile* findWebFile(const char *path, size_t len){
 
 // The page, with the access token filled in. Never cached, as a cached page would carry an old token.
 static esp_err_t index_handler(httpd_req_t *req){
+    if (!checkPagePassword(req)) return ESP_OK; // 401 sent
     const WebFile *f = findWebFile("/index.html", strlen("/index.html"));
     if (!f) return httpd_resp_send_404(req);
     const char *page = (const char *)f->data;
@@ -738,6 +799,8 @@ void startCameraServer()
     esp_fill_random(bytes, sizeof(bytes));
     for (int i = 0; i < 16; i++) sprintf(token + 2 * i, "%02x", bytes[i]);
     Serial.printf("Access token: %s\n", token); // For using /stream or /capture directly
+    pagePass = savedStringSetting("page_pass", pagePassword);
+    if (pagePass.length() > 0) Serial.println("The page asks for a password");
 
     httpd_uri_t index_uri = {
         .uri       = "/",
@@ -782,10 +845,10 @@ void startCameraServer()
         .user_ctx  = NULL
     };
 
-    httpd_uri_t wifi_uri = {
-        .uri       = "/wifi",
+    httpd_uri_t settings_uri = {
+        .uri       = "/settings",
         .method    = HTTP_POST,
-        .handler   = wifi_handler,
+        .handler   = settings_handler,
         .user_ctx  = NULL
     };
 
@@ -803,7 +866,7 @@ void startCameraServer()
         httpd_register_uri_handler(camera_httpd, &cmd_uri);
         httpd_register_uri_handler(camera_httpd, &status_uri);
         httpd_register_uri_handler(camera_httpd, &capture_uri);
-        httpd_register_uri_handler(camera_httpd, &wifi_uri);
+        httpd_register_uri_handler(camera_httpd, &settings_uri);
         httpd_register_uri_handler(camera_httpd, &update_uri);
         httpd_register_uri_handler(camera_httpd, &file_uri);
     }

@@ -2,3 +2,5 @@
 sketchbook/Scout32MX1508/ota_password.h
 # Arduino IDE "Export Compiled Binary" output
 sketchbook/Scout32MX1508/build/
+# Python bytecode
+__pycache__/
