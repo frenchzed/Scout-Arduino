@@ -24,6 +24,7 @@ Updates since 2.3
 - Resolution slider mapped to frame sizes by name, as core 3.x renumbered them. Camera starts at CIF so buffers fit.
 - Motor control centralised in setMotors().
 - Requests need an access token, random on every boot, so other web sites can't drive the Scout.
+- Web page moved to web/ (repo root) as plain files, packed into web_files.h by tools/pack_web.py.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.

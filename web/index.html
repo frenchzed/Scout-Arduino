@@ -1,0 +1,38 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=400,user-scalable=no">
+        <title>PilotHobbies Scout32 Control</title>
+    <link rel="icon" href="favicon.png">
+    <link rel="stylesheet" href="style.css">
+    </head>
+    <body>
+       <section id="main">
+    <img id="banner" src="banner.png" alt="Pilot Hobbies Scout32">
+     <figure>
+      <div id="stream-container" class="image-container">
+      <img width="400px" height="400px" id="stream" src="">
+      <div id="nocam">Camera not available.<br>Check the camera ribbon cable and restart the Scout.</div>
+      </div>
+    </figure>
+      <section id="buttons">
+        <table>
+        <tr><td align="center"><button id="forward" onpointerdown="document.dispatchEvent(fwdpress);" onpointerup="document.dispatchEvent(fwdrelease);" onpointerleave="document.dispatchEvent(fwdrelease);">Forward</button></td><td align="center" rowspan="2"><button class="lr" id="turnleft" onpointerdown="document.dispatchEvent(leftpress);" onpointerup="document.dispatchEvent(leftrelease);" onpointerleave="document.dispatchEvent(leftrelease);">Left</button></td><td align="center" rowspan="2"><button class="lr" id="turnright" onpointerdown="document.dispatchEvent(rightpress);" onpointerup="document.dispatchEvent(rightrelease);" onpointerleave="document.dispatchEvent(rightrelease);">Right</button></td></tr>
+        <tr><td align="center"><button id="backward"  onpointerdown="document.dispatchEvent(backpress);" onpointerup="document.dispatchEvent(backrelease);" onpointerleave="document.dispatchEvent(backrelease);">Backward</button></td></tr>
+        <tr><td align="center">Speed</td><td align="center" colspan="2"><input type="range" id="speed" min="0" max="8" value="8" onchange="control('speed', this.value);"></td></tr>
+        <tr><td align="center">Trim</td><td align="center" colspan="2"><input type="range" id="trim" min="-1024" max="1024" value="0" onchange="control('trim', this.value);"></td></tr>
+        <tr><td align="center">Lights</td><td align="center" colspan="2"><input type="range" id="flash" min="0" max="255" value="10" onchange="control('flash', this.value);"></td></tr>
+        <tr><td align="center">Quality</td><td align="center" colspan="2"><input type="range" id="quality" min="10" max="63" value="10" onchange="control('quality', this.value);"></td></tr>
+        <tr><td align="center">Resolution</td><td align="center" colspan="2"><input type="range" id="framesize" min="0" max="6" value="5" onchange="control('framesize', this.value);"></td></tr>
+        <tr><td align="center">Rotation</td><td align="center" colspan="2"><input type="button" value="Rotate Cam" id="rotate" onclick="rotateImg()"></td></tr>
+        </table>
+      </section>
+    </section>
+    <script>
+    //Access token, filled in by the Scout when it serves this page. Every request needs it.
+    var token = '%TOKEN%';
+    </script>
+    <script src="app.js"></script>
+    </body>
+</html>

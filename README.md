@@ -59,6 +59,9 @@ Espressif's `CameraWebServer` example in
   the slider offers, so its JPEG buffers are big enough for every choice.
 - Requests need an access token, a new random one on every boot, which the web page gets when it
   loads. Other web sites open in the same browser can no longer drive the rover or watch the camera.
+- The web page lives in `web/` as plain HTML, CSS, JS and images, packed into the firmware by
+  `tools/pack_web.py` (see [Editing the web page](#editing-the-web-page)). The browser caches the
+  images, scripts and styles instead of downloading them on every load.
 
 The pinout and the controls are the same as upstream v2.3.
 
@@ -175,6 +178,24 @@ the page is open, the page reloads itself to get the new one.
 
 The token only stops other web sites. Anyone on the same Wi-Fi network can still open the page and
 drive, so in access point mode set a `password` (at least 8 characters) if that matters.
+
+## Editing the web page
+
+The page is in `web/`: `index.html`, `style.css`, `app.js` and the images. You can open `index.html`
+directly in a browser to work on the layout (the controls only work when it's served by the rover).
+
+The firmware doesn't read `web/` itself: `tools/pack_web.py` packs it into
+`sketchbook/Scout32MX1508/web_files.h`, which is compiled in. After changing anything in `web/`,
+regenerate the header and commit it together with your change:
+
+```sh
+python3 tools/pack_web.py          # regenerate web_files.h
+python3 tools/pack_web.py --check  # check web_files.h matches web/
+```
+
+Building the firmware doesn't run the script, so a forgotten run silently flashes the old page.
+Every file in `web/` is served at `/<name>`, and `%TOKEN%` in `index.html` is replaced with the
+access token.
 
 ## ESP32-WROVER boards
 
