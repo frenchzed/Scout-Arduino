@@ -28,6 +28,23 @@
         <tr><td align="center">Rotation</td><td align="center" colspan="2"><input type="button" value="Rotate Cam" id="rotate" onclick="rotateImg()"></td></tr>
         </table>
       </section>
+      <details id="wifibox">
+        <summary>Wi-Fi</summary>
+        <p id="wifistate"></p>
+        <h4>Join a network</h4>
+        <p>At startup, the Scout joins this network. If it can't, it starts its own network as usual.</p>
+        <label>Network <input id="ssid" maxlength="32" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+        <label>Password <input id="pass" type="password" maxlength="64"></label>
+        <button onclick="joinNetwork()">Join</button><button onclick="forgetNetwork()">Forget</button>
+        <h4>The Scout's own network</h4>
+        <p>Its password, at least 8 characters. Leave it empty for an open network.
+           On an open network, what you type here, including your network's password, can be read by anyone nearby:
+           set this password first.</p>
+        <label>Password <input id="appass" type="password" maxlength="63"></label>
+        <button onclick="setApPassword()">Set</button>
+        <p>Saving restarts the Scout. To reset these, upload the firmware with "Erase All Flash" enabled.</p>
+        <p id="wifimsg"></p>
+      </details>
     </section>
     <script>
     //Access token, filled in by the Scout when it serves this page. Every request needs it.

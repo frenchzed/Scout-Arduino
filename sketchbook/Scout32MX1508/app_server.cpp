@@ -22,6 +22,15 @@ unsigned long heartbeat = 0; // millis() of the last command, for the failsafe
 #include <mutex>
 #include "esp_random.h"
 #include <Preferences.h>
+#include <WiFi.h>
+#include "esp_system.h"
+
+// Wi-Fi state, from startWiFi() in the ino
+extern const char* apName;
+extern const char* apPassword;
+extern const char* hostname;
+extern String wifiHome;
+extern bool wifiFallback;
 
 // Resolution slider positions 0-6, as in upstream v2.3 on core 1.0.6.
 // Mapped by name because core 3.x inserted sizes (128X128, 320X320) into framesize_t, shifting the numbers.
@@ -211,6 +220,7 @@ static void car(int val);
 // Uploading the firmware keeps them, uploading with "Erase All Flash" enabled resets them.
 static const char* const SettingNames[] = {"speed", "trim", "flash", "quality", "framesize", "rotation"};
 static Preferences settings;
+static bool settingsOpen = false;
 int rotation = 0; // Video rotation in degrees: 0, 90, 180 or 270. Only the page uses it, to rotate the image.
 
 // Applies one setting, clamped to its range. val is updated to the clamped value, which is what gets saved.
@@ -269,6 +279,16 @@ static int applySetting(const char *variable, int &val)
     return res;
 }
 
+// Opens the settings in flash, the first time it's called. Returns false if they can't be opened.
+static bool openSettings()
+{
+    if (!settingsOpen) {
+        settingsOpen = settings.begin("scout32", false);
+        if (!settingsOpen) Serial.println("Can't open the settings in flash, using the defaults");
+    }
+    return settingsOpen;
+}
+
 // Saves a setting applied by applySetting(). Only writes when it changed, to spare the flash.
 static void saveSetting(const char *variable, int val)
 {
@@ -279,10 +299,7 @@ static void saveSetting(const char *variable, int val)
 // A setting that was never saved keeps its default: the values at the top of this file, or the camera's from setup().
 void loadSettings()
 {
-    if (!settings.begin("scout32", false)) {
-        Serial.println("Can't open the settings in flash, using the defaults");
-        return;
-    }
+    if (!openSettings()) return;
     std::lock_guard<std::mutex> lock(motorLock);
     for (const char *variable : SettingNames) {
         int val = settings.getInt(variable, INT32_MIN); // INT32_MIN: never saved
@@ -290,6 +307,15 @@ void loadSettings()
         Serial.printf("Saved setting %s: %d\n", variable, val);
         applySetting(variable, val);
     }
+}
+
+// Wi-Fi settings, saved by wifi_handler() in the same namespace, as strings. Read by startWiFi() at boot:
+// a key that was never saved gives the default from the sketch. Forgetting the network saves an empty name,
+// which overrides the sketch's default too.
+String savedWifiSetting(const char *key, const char *fallback)
+{
+    if (!openSettings() || !settings.isKey(key)) return String(fallback); // isKey(): getString() logs an error if missing
+    return settings.getString(key, fallback);
 }
 
 static void car(int val)
@@ -375,6 +401,134 @@ static esp_err_t cmd_handler(httpd_req_t *req)
     return httpd_resp_send(req, NULL, 0);
 }
 
+// Writes s as a quoted JSON string, escaping quotes, backslashes and control characters. Returns the length written,
+// at most 6 * strlen(s) + 2 (for a network name, 32 bytes at most: 194).
+static int jsonString(char *out, const char *s)
+{
+    char *p = out;
+    *p++ = '"';
+    for (; *s; s++) {
+        unsigned char c = *s;
+        if (c == '"' || c == '\\') { *p++ = '\\'; *p++ = c; }
+        else if (c < 0x20) p += sprintf(p, "\\u%04x", c);
+        else *p++ = c;
+    }
+    *p++ = '"';
+    return p - out;
+}
+
+// Decodes a form value (application/x-www-form-urlencoded: + is a space, %XX a byte) into out.
+// Returns false if it's malformed, contains a NUL, or doesn't fit in out (out_size includes the terminator).
+static bool formDecode(const char *in, char *out, size_t out_size)
+{
+    size_t n = 0;
+    while (*in) {
+        int c = (unsigned char)*in++;
+        if (c == '+') c = ' ';
+        else if (c == '%') {
+            if (!isxdigit((unsigned char)in[0]) || !isxdigit((unsigned char)in[1])) return false;
+            char hex[3] = {in[0], in[1], 0};
+            c = strtol(hex, NULL, 16);
+            in += 2;
+            if (c == 0) return false;
+        }
+        if (n + 1 >= out_size) return false;
+        out[n++] = c;
+    }
+    out[n] = 0;
+    return true;
+}
+
+// Looks up key in a form body and decodes its value into out.
+// Returns 1 if found, 0 if absent, -1 if malformed or too long for out.
+static int formValue(const char *body, const char *key, char *out, size_t out_size)
+{
+    char raw[200]; // Fits a 64-byte value with every byte %-encoded
+    esp_err_t err = httpd_query_key_value(body, key, raw, sizeof(raw));
+    if (err == ESP_ERR_NOT_FOUND) return 0;
+    if (err != ESP_OK) return -1;
+    return formDecode(raw, out, out_size) ? 1 : -1;
+}
+
+// Saves a string setting and reads it back to check it was written.
+static bool saveString(const char *key, const char *value)
+{
+    settings.putString(key, value); // Returns the length, 0 for "" whether it worked or not, so check by reading
+    return settings.isKey(key) && settings.getString(key, "") == value;
+}
+
+static void restartNow(void *){ esp_restart(); }
+
+// Restarts in a second, enough for the response to reach the page. Stops the motors first.
+static void restartSoon()
+{
+    static esp_timer_handle_t timer = NULL;
+    {
+        std::lock_guard<std::mutex> lock(motorLock);
+        car(5);
+    }
+    esp_timer_create_args_t args = {};
+    args.callback = restartNow;
+    args.name = "restart";
+    if (!timer && esp_timer_create(&args, &timer) != ESP_OK) esp_restart();
+    esp_timer_start_once(timer, 1000000); // Fails harmlessly if a restart is already on its way
+}
+
+// Wi-Fi settings from the page: POST /wifi?token=... with a form body. Saves them, then restarts to apply them.
+//   ssid, pass: the network to join at boot (pass is optional). An empty ssid forgets it: the Scout runs its own network.
+//   appass: the password of the Scout's own network, empty for an open network.
+// Only the fields sent are changed. Answers 400 with a message the page shows if a value isn't valid.
+static esp_err_t wifi_handler(httpd_req_t *req)
+{
+    if (!checkToken(req)) return ESP_FAIL;
+    char body[512];
+    if (req->content_len == 0 || req->content_len >= sizeof(body)) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "No settings, or too long");
+    }
+    size_t got = 0;
+    while (got < req->content_len) {
+        int r = httpd_req_recv(req, body + got, req->content_len - got);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        if (r <= 0) return ESP_FAIL;
+        got += r;
+    }
+    body[got] = 0;
+
+    char ssid[33], pass[65], appass[64]; // Wi-Fi limits: 32-byte network names, 64-character passwords, 63 for an AP
+    int hasSsid = formValue(body, "ssid", ssid, sizeof(ssid));
+    int hasPass = formValue(body, "pass", pass, sizeof(pass));
+    int hasAppass = formValue(body, "appass", appass, sizeof(appass));
+    const char *error = NULL;
+    if (hasSsid < 0) error = "The network name can't be longer than 32 bytes";
+    else if (hasPass < 0) error = "The network password can't be longer than 64 characters";
+    else if (hasAppass < 0) error = "The Scout's password can't be longer than 63 characters";
+    else if (hasPass && !hasSsid) error = "A network password needs a network name";
+    else if (!hasSsid && !hasAppass) error = "No settings";
+    else if (hasAppass) {
+        size_t len = strlen(appass);
+        if (len > 0 && len < 8) error = "The Scout's password needs at least 8 characters";
+        for (size_t i = 0; i < len && !error; i++) {
+            if ((unsigned char)appass[i] < 32 || (unsigned char)appass[i] > 126) error = "The Scout's password can only use plain letters, digits, spaces and symbols";
+        }
+    }
+    if (error) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, error);
+
+    if (!hasSsid || !ssid[0] || !hasPass) pass[0] = 0; // No password without a network
+    bool saved = openSettings();
+    if (saved && hasSsid) saved = saveString("wifi_ssid", ssid) && saveString("wifi_pass", pass);
+    if (saved && hasAppass) saved = saveString("ap_pass", appass);
+    if (!saved) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_send(req, "Couldn't save the settings", HTTPD_RESP_USE_STRLEN);
+    }
+    if (hasSsid) Serial.printf("Saved Wi-Fi network '%s'\n", ssid);
+    if (hasAppass) Serial.printf("Saved the Scout's network password (%s)\n", appass[0] ? "set" : "none");
+    Serial.println("Restarting to apply the Wi-Fi settings");
+    esp_err_t res = httpd_resp_send(req, "Saved, restarting", HTTPD_RESP_USE_STRLEN);
+    restartSoon();
+    return res;
+}
+
 static esp_err_t status_handler(httpd_req_t *req){
     if (!checkToken(req)) return ESP_FAIL;
     static char json_response[1024];
@@ -395,6 +549,12 @@ static esp_err_t status_handler(httpd_req_t *req){
     p+=sprintf(p, "\"speed\":%d,", speed / endpoint);
     p+=sprintf(p, "\"trim\":%d,", trim / 8);
     p+=sprintf(p, "\"rotation\":%d,", rotation);
+    // Wi-Fi: "ssid" fills the page's network field. Passwords are never sent back, only whether the AP has one.
+    p+=sprintf(p, "\"wifi\":\"%s\",", (WiFi.getMode() & WIFI_MODE_STA) ? "home" : wifiFallback ? "fallback" : "ap");
+    p+=sprintf(p, "\"ssid\":"); p+=jsonString(p, wifiHome.c_str()); *p++ = ',';
+    p+=sprintf(p, "\"apName\":"); p+=jsonString(p, apName); *p++ = ',';
+    p+=sprintf(p, "\"hostname\":"); p+=jsonString(p, hostname); *p++ = ',';
+    p+=sprintf(p, "\"appassSet\":%d,", savedWifiSetting("ap_pass", apPassword).length() > 0);
     p+=sprintf(p, "\"flash\":%d", lights);
     *p++ = '}';
     *p++ = 0;
@@ -500,6 +660,13 @@ void startCameraServer()
         .user_ctx  = NULL
     };
 
+    httpd_uri_t wifi_uri = {
+        .uri       = "/wifi",
+        .method    = HTTP_POST,
+        .handler   = wifi_handler,
+        .user_ctx  = NULL
+    };
+
    httpd_uri_t stream_uri = {
         .uri       = "/stream",
         .method    = HTTP_GET,
@@ -514,6 +681,7 @@ void startCameraServer()
         httpd_register_uri_handler(camera_httpd, &cmd_uri);
         httpd_register_uri_handler(camera_httpd, &status_uri);
         httpd_register_uri_handler(camera_httpd, &capture_uri);
+        httpd_register_uri_handler(camera_httpd, &wifi_uri);
         httpd_register_uri_handler(camera_httpd, &file_uri);
     }
     config.uri_match_fn = NULL; // The stream server matches exactly

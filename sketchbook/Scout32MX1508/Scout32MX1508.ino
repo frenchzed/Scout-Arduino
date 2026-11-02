@@ -26,6 +26,9 @@ Updates since 2.3
 - Requests need an access token, random on every boot, so other web sites can't drive the Scout.
 - Web page moved to web/ (repo root) as plain files, packed into web_files.h by tools/pack_web.py.
 - Speed, trim, lights, quality, resolution and rotation are saved on the Scout (NVS) and restored at boot.
+- Wi-Fi set up from the web page: join a network at boot, falling back to the Scout's own network (with an optional
+  password) if it can't. Replaces the ap / ssid / password settings. Never waits forever, doesn't print passwords.
+- Hostname set before the Wi-Fi starts, as core 3.x only applies it then (upstream's was ignored).
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
@@ -36,13 +39,16 @@ Search code comments for "WROVER"
 
 */
 
-// Define Network SSID & Password
-// Set ap to 1 to use Scout32 as Standalone Access Point with default IP 192.168.4.1
-// Set ap to 0 to connect to a router using DHCP with hostname espressif
-bool ap = 1; 
-const char* ssid = "Scout32"; //AP Name or Router SSID
-const char* hostname = "Scout32"; //For access via Hostname
-const char* password = ""; //Password. Leave blank for open network.
+// Wi-Fi defaults. The Wi-Fi section of the web page overrides the passwords and the network to join,
+// saving them on the Scout. Uploading with "Erase All Flash" enabled goes back to these.
+// The Scout's own network (access point), at http://192.168.4.1:
+const char* apName = "Scout32"; // Its name
+const char* apPassword = ""; // Its password. Leave blank for an open network, otherwise at least 8 characters.
+// A network to join at boot instead, e.g. your home Wi-Fi. If it can't, the Scout starts its own network.
+const char* homeSsid = ""; // Leave blank to always start the Scout's own network
+const char* homePassword = "";
+const unsigned long joinTimeout = 15000; // How long to try joining it, in milliseconds
+const char* hostname = "Scout32"; // Name shown in your router's list of devices
 
 //AP Settings
 int channel = 11; // Channel for AP Mode
@@ -100,6 +106,7 @@ int maxconnection = 1; // Only allow one at a time
 void startCameraServer();
 void checkFailsafe();
 void loadSettings();
+String savedWifiSetting(const char *key, const char *fallback);
 extern int lights; // Headlight brightness, defined in app_server.cpp
 
 //Define Motor Driver GPIO Pins
@@ -132,6 +139,52 @@ void initMotor() // Here we setup PWM, and attach it to physical pins.
   ledcAttachChannel(LEDPIN, 5000, 8, LEDPWM); // 5000 hz PWM, 8-bit resolution.
   pinMode(MotorLeftReverse, OUTPUT);
   pinMode(MotorRightReverse, OUTPUT);
+}
+
+// Wi-Fi state, shown on the web page
+String wifiHome; // Network to join, empty if none
+bool wifiFallback = false; // Couldn't join wifiHome, so started the Scout's own network instead
+
+// Joins the configured network, or starts the Scout's own one if there is none or joining fails.
+// Retries the network only at the next boot.
+void startWiFi()
+{
+  String apPass = savedWifiSetting("ap_pass", apPassword);
+  wifiHome = savedWifiSetting("wifi_ssid", homeSsid);
+  WiFi.persistent(false); // The settings live in the Scout's settings, the Wi-Fi driver doesn't need its own copy
+  WiFi.setHostname(hostname); // Before WiFi.mode(), which is when core 3.x applies it
+
+  if (wifiHome.length() > 0) {
+    String homePass = savedWifiSetting("wifi_pass", homePassword);
+    Serial.printf("Joining Wi-Fi network '%s'", wifiHome.c_str());
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(wifiHome.c_str(), homePass.c_str());
+    unsigned long start = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - start < joinTimeout) {
+      delay(500);
+      Serial.print(".");
+    }
+    Serial.println();
+    if (WiFi.status() == WL_CONNECTED) {
+      Serial.print("Camera Ready! Use 'http://");
+      Serial.print(WiFi.localIP());
+      Serial.println("' to connect");
+      return;
+    }
+    Serial.printf("Couldn't join '%s', starting the Scout's own network instead\n", wifiHome.c_str());
+    WiFi.disconnect();
+    wifiFallback = true;
+  }
+
+  Serial.printf("Starting Wi-Fi network '%s', %s\n", apName, apPass.length() > 0 ? "with a password" : "open (no password)");
+  WiFi.mode(WIFI_AP);
+  if (!WiFi.softAP(apName, apPass.c_str(), channel, hidden, maxconnection)) {
+    Serial.println("Couldn't start it. The password must be empty or 8 to 63 characters long.");
+  }
+  Serial.print("Camera Ready! Use 'http://");
+  Serial.print(WiFi.softAPIP());
+  Serial.println("' to connect");
+  esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20); //Possible Fix for Interference??
 }
 
 void setup() 
@@ -201,33 +254,7 @@ void setup()
   // Initialize Motor and LED Drivers
   initMotor();
   
- if(!ap){
-  // Connect to Router
-  Serial.println("ssid: " + (String)ssid);
-  Serial.println("password: " + (String)password);
-  Serial.println("WiFi is Client Scout32");
-  WiFi.mode(WIFI_STA);
-  WiFi.setHostname(hostname);
-  WiFi.begin(ssid, password);
-    while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
-  }
-  Serial.print("Camera Ready! Use 'http://");
-  Serial.print(WiFi.localIP());
-  Serial.println("' to connect");
- } else {
-  // Setup Access Point
-  Serial.println("ssid: " + (String)ssid);
-  Serial.println("password: " + (String)password);
-  Serial.println("WiFi is Standalone Scout32");
-  WiFi.mode(WIFI_AP);
-  WiFi.softAP(ssid,password,channel,hidden,maxconnection);
-  Serial.print("Camera Ready! Use 'http://");
-  Serial.print(WiFi.softAPIP());
-  Serial.println("' to connect");
-  esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20); //Possible Fix for Interference??
-}
+  startWiFi();
 
   // Restore the settings saved from the web page (speed, trim, lights, camera...)
   loadSettings();

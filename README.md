@@ -65,6 +65,11 @@ Espressif's `CameraWebServer` example in
 - The rover saves the web page settings (speed, trim, lights, quality, resolution and rotation) in
   its flash and restores them at boot. Upstream reset them on every boot, and kept the rotation in
   the browser only.
+- Wi-Fi can be set up from the web page: the rover joins your network at boot, and starts its own
+  network again if it can't. Its own network can have a password, set from the page too. Upstream
+  could only do one or the other, chosen when building, and in client mode waited forever for the
+  network and printed its password on the serial port.
+- Sets the hostname before starting Wi-Fi. Core 3.x only applies it then, so upstream's was ignored.
 
 The pinout and the controls are the same as upstream v2.3.
 
@@ -96,20 +101,23 @@ To change the pins, edit the `Motor*` and `LEDPIN` constants near the top of
 
 ## Configure
 
-Before building, open `sketchbook/Scout32MX1508/Scout32MX1508.ino` and check the settings at the top:
+Nothing needs changing: the Wi-Fi can be set up from the web page (see [Wi-Fi](#wi-fi)). The
+settings at the top of `sketchbook/Scout32MX1508/Scout32MX1508.ino` are the defaults, used until
+you change them from the page:
 
 ```cpp
-bool ap = 1;                       // 1 = rover is its own access point (192.168.4.1)
-                                   // 0 = join an existing Wi-Fi network (DHCP)
-const char* ssid = "Scout32";      // AP name, or your router's SSID when ap = 0
-const char* hostname = "Scout32";
-const char* password = "";         // empty = open network (AP mode)
-int channel = 11;                  // Wi-Fi channel in AP mode
-int maxconnection = 1;             // one driver at a time
+const char* apName = "Scout32";      // the rover's own network, at http://192.168.4.1
+const char* apPassword = "";         // its password: empty = open network, otherwise 8 to 63 characters
+const char* homeSsid = "";           // a network to join at boot instead, empty = none
+const char* homePassword = "";
+const unsigned long joinTimeout = 15000; // ms to try joining it before starting the rover's own network
+const char* hostname = "Scout32";    // name shown in your router's list of devices
+int channel = 11;                    // Wi-Fi channel of the rover's own network
+int maxconnection = 1;               // one driver at a time
 ```
 
-**Set a password** if you don't want anyone nearby to be able to take control of your rover. In AP
-mode the password must be empty or at least 8 characters long.
+**Set a password** for the rover's network if you don't want anyone nearby to be able to take
+control of your rover.
 
 ## Build & flash
 
@@ -157,8 +165,8 @@ On Linux you may need to be in the `dialout` (or `uucp`) group to access the ser
 
 1. Power the rover. When it is ready, the headlight LED **blinks 5 times**.
 2. Connect your phone or laptop to the Wi-Fi network **`Scout32`**.
-3. Open **http://192.168.4.1** in a browser. In client mode (`ap = 0`), use the IP address printed
-   on the serial monitor, or `http://Scout32` if your network resolves hostnames.
+3. Open **http://192.168.4.1** in a browser. If the rover joined your network instead (see
+   [Wi-Fi](#wi-fi)), use its address on that network.
 4. Drive with the **arrow keys**, or hold the on-screen **Forward / Back / Left / Right** buttons.
 
 The page also has these controls:
@@ -188,7 +196,30 @@ serial port at boot (`Access token: ...`), and it changes on every boot. If the 
 the page is open, the page reloads itself to get the new one.
 
 The token only stops other web sites. Anyone on the same Wi-Fi network can still open the page and
-drive, so in access point mode set a `password` (at least 8 characters) if that matters.
+drive, so set a password for the rover's network if that matters.
+
+## Wi-Fi
+
+By default the rover starts its own open network, `Scout32`. The **Wi-Fi** section at the bottom of
+the page changes that. Saving restarts the rover.
+
+- **Join a network:** enter your network's name and password, then tap **Join**. At boot, the rover
+  tries to join it for 15 seconds. To find the rover on your network, look for `Scout32` in your
+  router's list of devices, or read the address on the serial port (`Camera Ready! Use
+  'http://...'`). If it can't join, for example because you're out of range or the password is
+  wrong, it starts its own network as usual and the page says so. It tries your network again at
+  the next boot. **Forget** goes back to always starting its own network.
+- **The rover's own network:** set its password (8 to 63 plain characters), or leave it empty for
+  an open network. The password also applies when the rover falls back to its own network after
+  failing to join yours.
+
+On an open network, anyone nearby can read what the page sends, including the password of the
+network you ask the rover to join. Set the rover's password first, reconnect with it, then join
+your network.
+
+The passwords are saved on the rover and never sent back to the page. If you forget the rover's
+password and it can't join your network, upload the firmware with *Erase All Flash Before Sketch
+Upload* enabled (see [Drive it](#drive-it)). This also resets the other settings.
 
 ## Editing the web page
 

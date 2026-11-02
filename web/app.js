@@ -19,6 +19,43 @@ function noCamera(){
   document.getElementById('quality').disabled = true;
   document.getElementById('framesize').disabled = true;
 }
+//Wi-Fi settings. Saving restarts the Scout, so the page loses it until the phone reconnects.
+var wifiInfo = {};
+function showWifi(st){
+  wifiInfo = st;
+  var own = 'its own network ' + st.apName + (st.appassSet ? ' (with a password)' : ' (open)');
+  var state = st.wifi === 'home' ? 'Connected to ' + st.ssid + '.' :
+              st.wifi === 'fallback' ? "Couldn't join " + st.ssid + ', running ' + own + '.' : 'Running ' + own + '.';
+  document.getElementById('wifistate').textContent = state;
+}
+function saveWifi(fields, question, done){
+  if (!confirm(question + '\n\nThe Scout will restart.')) {return;}
+  var msg = document.getElementById('wifimsg');
+  var body = Object.keys(fields).map(function(k){return k + '=' + encodeURIComponent(fields[k]);}).join('&');
+  msg.textContent = 'Saving...';
+  fetch(document.location.origin+'/wifi?token='+token, {method: 'POST', body: body,
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'}}).then(checkResponse).then(function(r){
+    return r.text().then(function(t){ msg.textContent = r.ok ? done : t; });
+  }).catch(function(e){ msg.textContent = "Couldn't reach the Scout."; });
+}
+function joinNetwork(){
+  var ssid = document.getElementById('ssid').value;
+  if (!ssid) {document.getElementById('wifimsg').textContent = 'Enter the network name.'; return;}
+  saveWifi({ssid: ssid, pass: document.getElementById('pass').value}, 'Join ' + ssid + ' at startup?',
+    'Saved. The Scout is restarting and joining ' + ssid + '. Connect this phone to ' + ssid +
+    ' and open the address shown on the serial port, or in your router\'s list of devices as ' + wifiInfo.hostname + '. ' +
+    "If it can't join, it starts its own network " + wifiInfo.apName + ' again within about 20 seconds.');
+}
+function forgetNetwork(){
+  saveWifi({ssid: ''}, 'Forget the network and always start the Scout\'s own network?',
+    'Saved. The Scout is restarting with its own network ' + wifiInfo.apName + '.');
+}
+function setApPassword(){
+  var appass = document.getElementById('appass').value;
+  if (appass.length > 0 && appass.length < 8) {document.getElementById('wifimsg').textContent = 'The password needs at least 8 characters.'; return;}
+  saveWifi({appass: appass}, appass ? 'Set this password for the Scout\'s own network?' : 'Remove the password of the Scout\'s own network?',
+    'Saved. The Scout is restarting. Its own network ' + wifiInfo.apName + (appass ? ' now needs this password.' : ' is now open.'));
+}
 //Camera Rotation Fix. The Scout saves the rotation with the other settings.
 var rotation = 0;
 function showRotation() {
@@ -35,6 +72,7 @@ function rotateImg() {
 fetch(document.location.origin+'/status?token='+token).then(checkResponse).then(function(r){return r.json();}).then(function(st){
   for (var k in st) {var el = document.getElementById(k); if (el) {el.value = st[k];}}
   if (st.rotation !== undefined) {rotation = st.rotation; showRotation();}
+  if (st.wifi !== undefined) {showWifi(st);}
   if (st.camera === 0) {noCamera();} else {source.src = streamURL;}
 }).catch(function(e){source.src = streamURL;}); // Status unavailable: try the video anyway
 // Functions for Controls via Keypress
@@ -52,7 +90,10 @@ var leftrelease = new KeyboardEvent('keyup', {'keyCode':37, 'which':37});
 var rightpress = new KeyboardEvent('keydown', {'keyCode':39, 'which':39});
 var rightrelease = new KeyboardEvent('keyup', {'keyCode':39, 'which':39});
 //Keypress Events
+ //Not while typing in a text field, where the arrow keys move the cursor
+ function typing(e){ return (e.target.tagName === 'INPUT') && (e.target.type === 'text' || e.target.type === 'password'); }
  document.addEventListener('keydown',function(keyon){
+  if (typing(keyon)) {return;}
   if ((keyon.keyCode >= 37) && (keyon.keyCode <= 40)) {keyon.preventDefault();} // Arrows drive the Scout, leave other keys (Tab, F5...) alone
     if ((keyon.keyCode == '38') && (!keybackward) && (!keyforward)) {keyforward = 1;}
     else if ((keyon.keyCode == '40') && (!keyforward) && (!keybackward)){keybackward = 1;}
