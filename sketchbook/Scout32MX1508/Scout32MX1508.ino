@@ -25,6 +25,7 @@ Updates since 2.3
 - Motor control centralised in setMotors().
 - Requests need an access token, random on every boot, so other web sites can't drive the Scout.
 - Web page moved to web/ (repo root) as plain files, packed into web_files.h by tools/pack_web.py.
+- Speed, trim, lights, quality, resolution and rotation are saved on the Scout (NVS) and restored at boot.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
@@ -98,6 +99,7 @@ int maxconnection = 1; // Only allow one at a time
 // Webserver / Controls Function
 void startCameraServer();
 void checkFailsafe();
+void loadSettings();
 extern int lights; // Headlight brightness, defined in app_server.cpp
 
 //Define Motor Driver GPIO Pins
@@ -227,14 +229,19 @@ void setup()
   esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20); //Possible Fix for Interference??
 }
 
+  // Restore the settings saved from the web page (speed, trim, lights, camera...)
+  loadSettings();
+
   //Flash LED as ready indicator
+  //At least at the default brightness, so it shows even if the lights were saved off
   for (int i=0;i<5;i++) 
     {
       ledcWrite(LEDPIN,0);  // flash led
       delay(200);
-      ledcWrite(LEDPIN,lights);
+      ledcWrite(LEDPIN,lights > 10 ? lights : 10);
       delay(200);    
     }       
+  ledcWrite(LEDPIN,lights);
 
   //Start Webserver
   startCameraServer();

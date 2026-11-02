@@ -62,6 +62,9 @@ Espressif's `CameraWebServer` example in
 - The web page lives in `web/` as plain HTML, CSS, JS and images, packed into the firmware by
   `tools/pack_web.py` (see [Editing the web page](#editing-the-web-page)). The browser caches the
   images, scripts and styles instead of downloading them on every load.
+- The rover saves the web page settings (speed, trim, lights, quality, resolution and rotation) in
+  its flash and restores them at boot. Upstream reset them on every boot, and kept the rotation in
+  the browser only.
 
 The pinout and the controls are the same as upstream v2.3.
 
@@ -167,6 +170,14 @@ The page also has these controls:
 | Lights | Headlight (flash LED) brightness |
 | Quality / Resolution | JPEG quality and frame size of the video |
 | Rotate Cam | Rotates the video by 90° to match how the camera is mounted |
+
+The rover saves these settings as soon as you change them and restores them when it boots, so they
+survive a reboot or a battery change. Uploading new firmware keeps them. To reset them to the
+defaults, upload with *Tools → Erase All Flash Before Sketch Upload* enabled, or with arduino-cli:
+
+```sh
+arduino-cli compile --upload --fqbn esp32:esp32:esp32cam:EraseFlash=all -p /dev/ttyUSB0 sketchbook/Scout32MX1508
+```
 
 **Failsafe:** if the rover receives no command for **4 seconds**, for example because the browser
 closed or Wi-Fi dropped, it stops the motors.

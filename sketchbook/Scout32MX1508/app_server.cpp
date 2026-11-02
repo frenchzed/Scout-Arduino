@@ -21,6 +21,7 @@ unsigned long heartbeat = 0; // millis() of the last command, for the failsafe
 #include "Arduino.h"
 #include <mutex>
 #include "esp_random.h"
+#include <Preferences.h>
 
 // Resolution slider positions 0-6, as in upstream v2.3 on core 1.0.6.
 // Mapped by name because core 3.x inserted sizes (128X128, 320X320) into framesize_t, shifting the numbers.
@@ -203,6 +204,94 @@ static void drive(double left, double right)
 // Car commands from the web page: 1 forward, 2 backward, 3 left, 4 right, anything else stops.
 // The last one is remembered so speed and trim changes apply while moving.
 int carcommand = 5;
+static void car(int val);
+
+// Settings the web page can change: the JSON keys of /status, and (except rotation) the slider ids.
+// Saved to flash when they change and restored at boot by loadSettings(), in the "scout32" NVS namespace.
+// Uploading the firmware keeps them, uploading with "Erase All Flash" enabled resets them.
+static const char* const SettingNames[] = {"speed", "trim", "flash", "quality", "framesize", "rotation"};
+static Preferences settings;
+int rotation = 0; // Video rotation in degrees: 0, 90, 180 or 270. Only the page uses it, to rotate the image.
+
+// Applies one setting, clamped to its range. val is updated to the clamped value, which is what gets saved.
+// Returns 0, or -1 if the variable is unknown or needs the camera and there is none. Call with motorLock held.
+static int applySetting(const char *variable, int &val)
+{
+    sensor_t * s = esp_camera_sensor_get();
+    int res = 0;
+
+    if(!strcmp(variable, "framesize")) 
+    {
+        Serial.println("framesize");
+        val = constrain(val, 0, FrameSizeCount - 1);
+        if(!s) res = -1; // No camera
+        else if(s->pixformat == PIXFORMAT_JPEG) res = s->set_framesize(s, FrameSizes[val]);
+    }
+    else if(!strcmp(variable, "quality")) 
+    {
+      Serial.println("quality");
+      if      (val > 63) val = 63;   // Same range as the web UI slider. Lower is better quality but larger frames.
+      else if (val < 10) val = 10;
+      res = s ? s->set_quality(s, val) : -1; // -1: no camera
+    }
+    //Remote Control
+    else if(!strcmp(variable, "flash")) 
+    {
+      if      (val > 255) val = 255; // 8-bit LED PWM. ledcWrite() takes a uint32_t, so negative values would mean full on.
+      else if (val <   0) val = 0;
+      lights = val;
+      ledcWrite(LEDPIN,lights);
+    }
+    else if(!strcmp(variable, "speed")) 
+    {
+      if      (val > 8) val = 8;
+      else if (val <   0) val = 0;       
+      speed = val * endpoint;
+      if (carcommand >= 1 && carcommand <= 4) car(carcommand); // Apply now if moving
+    }
+    else if(!strcmp(variable, "trim")) 
+    {
+      if      (val > 1024) val = 1024;
+      else if (val < -1024) val = -1024;
+      trim = val * 8;
+      if (carcommand >= 1 && carcommand <= 4) car(carcommand); // Apply now if moving
+    }
+    else if(!strcmp(variable, "rotation")) 
+    {
+      val = (val % 360 + 360) % 360 / 90 * 90; // Whole quarter turns, -90 is 270
+      rotation = val;
+    }
+    else 
+    { 
+      Serial.println("variable");
+      res = -1; 
+    }
+    return res;
+}
+
+// Saves a setting applied by applySetting(). Only writes when it changed, to spare the flash.
+static void saveSetting(const char *variable, int val)
+{
+    if (settings.getInt(variable, INT32_MIN) != val) settings.putInt(variable, val);
+}
+
+// Restores the saved settings. Called once from setup(), after the camera and the LED are set up.
+// A setting that was never saved keeps its default: the values at the top of this file, or the camera's from setup().
+void loadSettings()
+{
+    if (!settings.begin("scout32", false)) {
+        Serial.println("Can't open the settings in flash, using the defaults");
+        return;
+    }
+    std::lock_guard<std::mutex> lock(motorLock);
+    for (const char *variable : SettingNames) {
+        int val = settings.getInt(variable, INT32_MIN); // INT32_MIN: never saved
+        if (val == INT32_MIN) continue;
+        Serial.printf("Saved setting %s: %d\n", variable, val);
+        applySetting(variable, val);
+    }
+}
+
 static void car(int val)
 {
   carcommand = val;
@@ -270,60 +359,17 @@ static esp_err_t cmd_handler(httpd_req_t *req)
     }
 
     int val = atoi(value);
-    sensor_t * s = esp_camera_sensor_get();
     int res = 0;
+    bool isCar = !strcmp(variable, "car");
 
     motorLock.lock(); // No return until the unlock below. Not held while sending the response.
     heartbeat = millis();
-    
-    if(!strcmp(variable, "framesize")) 
-    {
-        Serial.println("framesize");
-        val = constrain(val, 0, FrameSizeCount - 1);
-        if(!s) res = -1; // No camera
-        else if(s->pixformat == PIXFORMAT_JPEG) res = s->set_framesize(s, FrameSizes[val]);
-    }
-    else if(!strcmp(variable, "quality")) 
-    {
-      Serial.println("quality");
-      if      (val > 63) val = 63;   // Same range as the web UI slider. Lower is better quality but larger frames.
-      else if (val < 10) val = 10;
-      res = s ? s->set_quality(s, val) : -1; // -1: no camera
-    }
-    //Remote Control
-    else if(!strcmp(variable, "flash")) 
-    {
-      if      (val > 255) val = 255; // 8-bit LED PWM. ledcWrite() takes a uint32_t, so negative values would mean full on.
-      else if (val <   0) val = 0;
-      lights = val;
-      ledcWrite(LEDPIN,lights);
-    }
-    else if(!strcmp(variable, "speed")) 
-    {
-      if      (val > 8) val = 8;
-      else if (val <   0) val = 0;       
-      speed = val * endpoint;
-      if (carcommand >= 1 && carcommand <= 4) car(carcommand); // Apply now if moving
-    }
-    else if(!strcmp(variable, "trim")) 
-    {
-      if      (val > 1024) val = 1024;
-      else if (val < -1024) val = -1024;
-      trim = val * 8;
-      if (carcommand >= 1 && carcommand <= 4) car(carcommand); // Apply now if moving
-    }
-    else if(!strcmp(variable, "car")) {
-      car(val);
-    }        
-    else 
-    { 
-      Serial.println("variable");
-      res = -1; 
-    }
-
+    if (isCar) car(val);
+    else res = applySetting(variable, val);
     motorLock.unlock();
 
     if(res){ return httpd_resp_send_500(req); }
+    if (!isCar) saveSetting(variable, val); // Outside the lock, as writing to flash can take a while
 
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
     return httpd_resp_send(req, NULL, 0);
@@ -348,6 +394,7 @@ static esp_err_t status_handler(httpd_req_t *req){
     }
     p+=sprintf(p, "\"speed\":%d,", speed / endpoint);
     p+=sprintf(p, "\"trim\":%d,", trim / 8);
+    p+=sprintf(p, "\"rotation\":%d,", rotation);
     p+=sprintf(p, "\"flash\":%d", lights);
     *p++ = '}';
     *p++ = 0;

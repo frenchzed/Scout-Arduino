@@ -19,19 +19,24 @@ function noCamera(){
   document.getElementById('quality').disabled = true;
   document.getElementById('framesize').disabled = true;
 }
-//Sync the sliders with the Scout's current settings, which survive a page reload.
-//The JSON keys match the slider ids. Start the video once we know there is a camera.
-fetch(document.location.origin+'/status?token='+token).then(checkResponse).then(function(r){return r.json();}).then(function(st){
-  for (var k in st) {var el = document.getElementById(k); if (el) {el.value = st[k];}}
-  if (st.camera === 0) {noCamera();} else {source.src = streamURL;}
-}).catch(function(e){source.src = streamURL;}); // Status unavailable: try the video anyway
-//Camera Rotation Fix
+//Camera Rotation Fix. The Scout saves the rotation with the other settings.
 var rotation = 0;
+function showRotation() {
+  source.style.transform = `rotate(${rotation}deg)`;
+}
 function rotateImg() {
   rotation += 90;
   if (rotation === 360) {rotation = 0;}
-  document.querySelector("#stream").style.transform = `rotate(${rotation}deg)`;
+  showRotation();
+  control('rotation', rotation);
 }
+//Sync the sliders with the Scout's current settings, which it saves and restores at boot.
+//The JSON keys match the slider ids. Start the video once we know there is a camera.
+fetch(document.location.origin+'/status?token='+token).then(checkResponse).then(function(r){return r.json();}).then(function(st){
+  for (var k in st) {var el = document.getElementById(k); if (el) {el.value = st[k];}}
+  if (st.rotation !== undefined) {rotation = st.rotation; showRotation();}
+  if (st.camera === 0) {noCamera();} else {source.src = streamURL;}
+}).catch(function(e){source.src = streamURL;}); // Status unavailable: try the video anyway
 // Functions for Controls via Keypress
 var keyforward=0;
 var keybackward=0;
