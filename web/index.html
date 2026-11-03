@@ -55,6 +55,15 @@
         <button onclick="setPagePassword()">Set</button>
         <p id="pagepassmsg" class="message"></p>
       </details>
+      <details id="controllerbox" class="panel" hidden> <!-- Shown if the firmware has controllers -->
+        <summary>Controllers</summary>
+        <p id="controllerstate"></p>
+        <p>Bluetooth game controllers drive the Scout with their D-pad or left stick. To pair one, press Pair,
+           then put the controller in pairing mode within 60 seconds. Paired controllers reconnect by themselves
+           when turned on, others are turned away.</p>
+        <button onclick="pairController()">Pair</button><button onclick="forgetControllers()">Forget all</button>
+        <p id="controllermsg" class="message"></p>
+      </details>
       <details id="fwbox" class="panel">
         <summary>Firmware update</summary>
         <p>Choose the firmware file (Scout32MX1508.ino.bin) and enter the update password, from ota_password.h.

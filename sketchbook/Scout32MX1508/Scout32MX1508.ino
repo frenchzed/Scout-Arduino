@@ -32,6 +32,8 @@ Updates since 2.3
 - Hostname set before the Wi-Fi starts, as core 3.x only applies it then (upstream's was ignored).
 - Firmware updates over Wi-Fi (POST /update, password in ota_password.h), with two app partitions (partitions.csv).
   A new firmware that isn't confirmed by loading the page within 5 minutes is rolled back.
+- Optional Bluetooth game controllers (gamepad.cpp, off by default): paired from the page, they drive with the D-pad
+  or the left stick. Needs the library made by tools/bluepad32/make_library.py.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
@@ -113,6 +115,7 @@ int maxconnection = 1; // Only allow one at a time
 void startCameraServer();
 void checkFailsafe();
 void loadSettings();
+void startControllers();
 String savedStringSetting(const char *key, const char *fallback);
 void checkNewFirmware();
 extern int lights; // Headlight brightness, defined in app_server.cpp
@@ -281,6 +284,7 @@ void setup()
   //Start Webserver
   startCameraServer();
   checkNewFirmware(); // After an update: roll back unless the page confirms it
+  startControllers(); // Bluetooth game controllers
 
 }
 

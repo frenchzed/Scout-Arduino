@@ -4,3 +4,5 @@ sketchbook/Scout32MX1508/ota_password.h
 sketchbook/Scout32MX1508/build/
 # Python bytecode
 __pycache__/
+# Bluetooth controller library, made by tools/bluepad32/make_library.py
+sketchbook/libraries/Scout32Bluepad32/

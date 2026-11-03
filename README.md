@@ -73,7 +73,10 @@ Espressif's `CameraWebServer` example in
 - Sets the hostname before starting Wi-Fi. Core 3.x only applies it then, so upstream's was ignored.
 - Firmware updates over Wi-Fi, protected by a password, with automatic rollback to the previous
   firmware if the new one can't be reached. The flash is split into two app partitions
-  (`partitions.csv`), so the firmware can be at most 1.9 MB (it's about 1.1 MB).
+  (`partitions.csv`), so the firmware can be at most 1.9 MB (it's about 1.1 MB, 1.5 MB with
+  Bluetooth controllers).
+- Optional Bluetooth game controllers, off by default (see
+  [Bluetooth controllers](#bluetooth-controllers)).
 
 The pinout and the controls are the same as upstream v2.3.
 
@@ -177,6 +180,7 @@ over Wi-Fi.
 3. Open **http://192.168.4.1** in a browser. If the rover joined your network instead (see
    [Wi-Fi](#wi-fi)), use its address on that network.
 4. Drive with the **arrow keys**, or hold the on-screen **Forward / Back / Left / Right** buttons.
+   With a firmware built for them, a [Bluetooth controller](#bluetooth-controllers) works too.
 
 The page also has these controls:
 
@@ -246,6 +250,58 @@ your network.
 The passwords are saved on the rover and never sent back to the page. If you forget the rover's
 password and it can't join your network, upload the firmware with *Erase All Flash Before Sketch
 Upload* enabled (see [Drive it](#drive-it)). This also resets the other settings.
+
+## Bluetooth controllers
+
+The rover can be driven with a Bluetooth game controller, paired with the rover itself. It uses
+[Bluepad32](https://github.com/ricardoquesada/bluepad32), which supports most controllers
+(8BitDo, PlayStation, Xbox, Switch and others). Tested with an 8BitDo Zero 2.
+
+**It's off by default**, because it needs an extra library and **BTstack**, the Bluetooth stack
+it runs on, is free for **non-commercial use only**. A firmware built with it falls under that
+license too (see `LICENSE-BTstack` in the library). Bluepad32 itself is Apache-2.0.
+
+### Build it in
+
+1. Make the library, once. It needs Python 3, git and an internet connection, and writes
+   `sketchbook/libraries/Scout32Bluepad32`, which git ignores:
+
+   ```sh
+   python3 tools/bluepad32/make_library.py
+   ```
+
+2. Set `CONTROLLERS` to `1` at the top of `sketchbook/Scout32MX1508/gamepad.cpp`.
+3. Build as usual, telling the build where the library is:
+   - **arduino-cli:** add `--libraries sketchbook/libraries`, for example
+     `arduino-cli compile --fqbn esp32:esp32:esp32cam --libraries sketchbook/libraries sketchbook/Scout32MX1508`.
+   - **Arduino IDE:** set *File → Preferences → Sketchbook location* to this repo's `sketchbook`
+     folder, or copy `Scout32Bluepad32` into the `libraries` folder of your own sketchbook.
+
+The first build takes longer: the library has over a hundred files to compile.
+
+### Pair a controller
+
+1. Open the **Controllers** section of the page (it only appears with a firmware built for them)
+   and tap **Pair**.
+2. Within 60 seconds, put the controller in pairing mode (see its manual).
+
+The page shows the controller once it's connected. The rover remembers up to 4 controllers, and
+2 can be connected at once. A paired controller reconnects by itself when turned on, others are
+turned away. **Forget all** removes them all, so they need pairing again.
+
+### Drive with it
+
+- **D-pad or left stick:** up and down drive, left and right turn while driving, or turn on the
+  spot when stopped. The speed and trim are the page's.
+- The page and a controller can take turns: the last one to send a command drives.
+- **Failsafe:** the rover stops when you let go. If the controller goes out of range or runs out of
+  battery while you hold a direction, it stops within about 2 seconds, when the Bluetooth link
+  times out. The page's 4-second failsafe doesn't apply while a controller drives: controllers
+  only send when something changes.
+
+Bluetooth and Wi-Fi share the same radio. The rover keeps the controller's link in a low-power mode,
+which leaves most of the time to Wi-Fi, and only searches for controllers while pairing. While
+pairing, the video and the page are slower.
 
 ## Updating over Wi-Fi
 

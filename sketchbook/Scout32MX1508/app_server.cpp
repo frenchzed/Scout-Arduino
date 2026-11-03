@@ -29,6 +29,13 @@ unsigned long heartbeat = 0; // millis() of the last command, for the failsafe
 #include "esp_app_desc.h"
 #include "mbedtls/base64.h"
 
+// Bluetooth controllers, in gamepad.cpp
+extern const bool ControllersBuiltIn;
+bool pairController();
+bool forgetControllers();
+bool controllerName(int i, char *out, size_t len);
+int pairingLeft();
+
 // Wi-Fi state, from startWiFi() in the ino
 extern const char* apName;
 extern const char* apPassword;
@@ -355,6 +362,35 @@ static void car(int val)
   } 
 }
 
+// Bluetooth controllers drive with the same commands as the page, from their D-pad or left stick (gamepad.cpp).
+// Up or down drives, left or right turns while driving, or pivots on its own. Opposite directions cancel out.
+// While a controller holds a direction, the failsafe leaves it alone: the controller stops the Scout when it lets go
+// or disconnects. A command from the page takes over.
+bool controllerDriving = false;
+
+void controllerDrive(bool up, bool down, bool left, bool right)
+{
+    std::lock_guard<std::mutex> lock(motorLock);
+    bool moving = up != down, turning = left != right;
+    if (!moving && !turning) {
+        if (controllerDriving) car(5); // Leave the page's command alone
+        controllerDriving = false;
+        return;
+    }
+    controllerDriving = true;
+    heartbeat = millis();
+    if (moving) car(up ? 1 : 2); // Sets the state the turn below uses
+    else actstate = stp;         // So the turn pivots
+    if (turning) car(left ? 3 : 4);
+}
+
+void controllerDisconnected()
+{
+    std::lock_guard<std::mutex> lock(motorLock);
+    if (controllerDriving) car(5);
+    controllerDriving = false;
+}
+
 static esp_err_t cmd_handler(httpd_req_t *req)
 {
     if (!checkToken(req)) return ESP_FAIL;
@@ -393,9 +429,15 @@ static esp_err_t cmd_handler(httpd_req_t *req)
     int res = 0;
     bool isCar = !strcmp(variable, "car");
 
+    // Bluetooth controllers: 1 pairs one (for 60 seconds), 0 forgets them all. Not a setting.
+    if (!strcmp(variable, "controller")) {
+        if (!(val ? pairController() : forgetControllers())) return httpd_resp_send_500(req); // Bluetooth not running, or not built in
+        return httpd_resp_send(req, NULL, 0);
+    }
+
     motorLock.lock(); // No return until the unlock below. Not held while sending the response.
     heartbeat = millis();
-    if (isCar) car(val);
+    if (isCar) { controllerDriving = false; car(val); }
     else res = applySetting(variable, val);
     motorLock.unlock();
 
@@ -699,7 +741,7 @@ static esp_err_t settings_handler(httpd_req_t *req)
 static esp_err_t status_handler(httpd_req_t *req){
     if (!checkToken(req)) return ESP_FAIL;
     confirmFirmware(); // The page could load: keep a new firmware
-    static char json_response[1024];
+    static char json_response[1536]; // At most about 1000 bytes: 2 controller names and a network name of control characters
 
     sensor_t * s = esp_camera_sensor_get();
     char * p = json_response;
@@ -730,6 +772,19 @@ static esp_err_t status_handler(httpd_req_t *req){
     p+=sprintf(p, "\"firmware\":\"");
     for (int i = 0; i < 8; i++) p+=sprintf(p, "%02x", elf[i]);
     p+=sprintf(p, "\",");
+    // Bluetooth controllers, if built in: the connected ones' names, and the seconds left to pair one (0: not pairing)
+    if (ControllersBuiltIn) {
+        p+=sprintf(p, "\"controllers\":[");
+        char name[48];
+        bool first = true;
+        for (int i = 0; controllerName(i, name, sizeof(name)); i++) {
+            if (!name[0]) continue;
+            if (!first) *p++ = ',';
+            first = false;
+            p+=jsonString(p, name);
+        }
+        p+=sprintf(p, "],\"pairing\":%d,", pairingLeft());
+    }
     p+=sprintf(p, "\"flash\":%d", lights);
     *p++ = '}';
     *p++ = 0;
@@ -886,7 +941,7 @@ void checkFailsafe()
 {
     std::lock_guard<std::mutex> lock(motorLock);
     unsigned long silence = millis() - heartbeat; // Unsigned, so millis() wrapping around is fine
-    if (silence > 4000 && (motorsRunning || actstate != stp)) {
+    if (silence > 4000 && !controllerDriving && (motorsRunning || actstate != stp)) {
         Serial.printf("Stopping. Disconnected for: '%lu'ms\n", silence); // Notify and stop motors if no signal.
         car(5); // Also forgets the last command, so a later speed or trim change doesn't restart the motors
     }

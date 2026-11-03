@@ -51,6 +51,35 @@ function setPagePassword(){
     pw ? 'Saved. The page asks for it from the next time it loads.' : 'Saved. The page no longer asks for a password.', 'pagepassmsg', false,
     function(){ showPagePassword({pagepassSet: pw.length > 0}); });
 }
+//Bluetooth controllers. While pairing, the state is refreshed until a controller connects or the 60 seconds are over.
+function showControllers(st){
+  var names = st.controllers.join(', ');
+  var state = names ? 'Connected: ' + names + '.' : 'No controller connected.';
+  if (st.pairing) {state += ' Pairing, ' + st.pairing + ' seconds left: put the controller in pairing mode.';}
+  document.getElementById('controllerstate').textContent = state;
+  document.getElementById('controllerbox').hidden = false;
+}
+var pairingTimer = null;
+function refreshControllers(){
+  fetch(document.location.origin+'/status?token='+token).then(checkResponse).then(function(r){return r.json();}).then(function(st){
+    showControllers(st);
+    if (!st.pairing) {window.clearInterval(pairingTimer); pairingTimer = null;}
+  }).catch(function(e){});
+}
+function controllerRequest(value, done){
+  var msg = document.getElementById('controllermsg');
+  fetch(document.location.origin+'/control?var=controller&val='+value+'&token='+token).then(checkResponse).then(function(r){
+    msg.textContent = r.ok ? done : "Bluetooth isn't running on the Scout.";
+    if (!r.ok) {return;}
+    window.setTimeout(refreshControllers, 500);
+    if (value && !pairingTimer) {pairingTimer = window.setInterval(refreshControllers, 2000);}
+  }).catch(function(e){ msg.textContent = "Couldn't reach the Scout."; });
+}
+function pairController(){ controllerRequest(1, 'Pairing.'); }
+function forgetControllers(){
+  if (!confirm('Forget all the paired controllers? They need pairing again to drive the Scout.')) {return;}
+  controllerRequest(0, 'Forgotten.');
+}
 function joinNetwork(){
   var ssid = document.getElementById('ssid').value;
   if (!ssid) {document.getElementById('wifimsg').textContent = 'Enter the network name.'; return;}
@@ -106,6 +135,7 @@ fetch(document.location.origin+'/status?token='+token).then(checkResponse).then(
   if (st.rotation !== undefined) {rotation = st.rotation; showRotation();}
   if (st.wifi !== undefined) {showWifi(st);}
   if (st.pagepassSet !== undefined) {showPagePassword(st);}
+  if (st.controllers !== undefined) {showControllers(st);}
   if (st.camera === 0) {noCamera();} else {source.src = streamURL;}
 }).catch(function(e){source.src = streamURL;}); // Status unavailable: try the video anyway
 // Functions for Controls via Keypress
@@ -140,7 +170,7 @@ var rightrelease = new KeyboardEvent('keyup', {'keyCode':39, 'which':39});
   });
   //Send Commands to Scout
   var currentcommand=0;
-  var oldcommand=0;
+  var oldcommand=5; // Stopped: opening the page doesn't send a stop, which would interrupt a Bluetooth controller
   var commandcounter=0;
   function sendCommand(command){
     control('car', command); // Send the command for controls.
@@ -153,7 +183,8 @@ var rightrelease = new KeyboardEvent('keyup', {'keyCode':39, 'which':39});
     else if (keyforward) {currentcommand = 1;} //Set Direction Forward
     else if (keybackward) {currentcommand = 2;} // Set Direction Backward
     else {currentcommand = 5;} // Stop
-    if ((currentcommand != oldcommand) || (commandcounter > 30)){ // Limit commands to only send on new input or 3 second interval.
+    // Send on new input, and every 3 seconds while driving for the failsafe. Not while stopped: a Bluetooth controller may be driving.
+    if ((currentcommand != oldcommand) || ((currentcommand != 5) && (commandcounter > 30))){
       sendCommand(currentcommand);}
     else {commandcounter++;} //Increment non-send command counter.
   }, 100);
@@ -161,7 +192,7 @@ var rightrelease = new KeyboardEvent('keyup', {'keyCode':39, 'which':39});
   //and the 3 second resend above would otherwise keep the Scout driving forever.
   function releaseAll(){
     keyforward = 0; keybackward = 0; keyleft = 0; keyright = 0;
-    sendCommand(5);
+    if (oldcommand != 5) {sendCommand(5);} // Only if this page was driving
   }
   window.addEventListener('blur', releaseAll);
   document.addEventListener('visibilitychange', function(){ if (document.hidden) {releaseAll();} });
