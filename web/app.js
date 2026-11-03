@@ -51,6 +51,83 @@ function setPagePassword(){
     pw ? 'Saved. The page asks for it from the next time it loads.' : 'Saved. The page no longer asks for a password.', 'pagepassmsg', false,
     function(){ showPagePassword({pagepassSet: pw.length > 0}); });
 }
+//Status section: the Scout's health and live stats, refreshed every second while the section is open.
+//Each tile graphs its value over the last 2 minutes the section was open.
+function kb(bytes){ return Math.round(bytes / 1024) + ' KB'; }
+function duration(s){
+  if (s < 60) {return s + ' s';}
+  if (s < 3600) {return Math.floor(s / 60) + ' min';}
+  if (s < 86400) {return Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min';}
+  return Math.floor(s / 86400) + ' d ' + Math.floor(s % 86400 / 3600) + ' h';
+}
+//Each tile: its title, the value graphed (undefined: the tile is hidden), the text shown under it, and when to warn.
+var tiles = [
+  {title: 'Chip temperature', value: function(st){ return st.temp; },
+   text: function(st){ return [st.temp.toFixed(1) + ' °C', 'peak ' + st.tempMax.toFixed(1) + ' °C, rough']; },
+   warn: function(st){ return st.temp >= 80; }},
+  {title: 'CPU load', value: function(st){ return Math.max(st.cpu[0], st.cpu[1]); },
+   text: function(st){ return [st.cpu[0] + ' % / ' + st.cpu[1] + ' %', 'core 0 / core 1']; },
+   warn: function(st){ return Math.max(st.cpu[0], st.cpu[1]) >= 90; }},
+  {title: 'Free memory', value: function(st){ return st.heap / 1024; },
+   text: function(st){ return [kb(st.heap), 'lowest ' + kb(st.heapMin) + ', block ' + kb(st.heapBlock)]; },
+   warn: function(st){ return st.heapMin < 20480; }},
+  {title: 'Wi-Fi signal', value: function(st){ return st.rssi; },
+   text: function(st){ return [st.rssi + ' dBm', (st.rssi >= -60 ? 'good' : st.rssi >= -70 ? 'fair' : 'weak') + ', channel ' + st.channel]; },
+   warn: function(st){ return st.rssi < -75; }},
+  {title: 'Video', value: function(st){ return st.camera ? st.fps : undefined; },
+   text: function(st){ return [st.fps.toFixed(1) + ' fps', kb(st.video) + '/s']; },
+   warn: function(st){ return false; }}
+];
+function drawGraph(canvas, values){
+  var ratio = window.devicePixelRatio || 1, w = canvas.width = canvas.clientWidth * ratio, h = canvas.height = canvas.clientHeight * ratio;
+  var c = canvas.getContext('2d');
+  if (values.length < 2) {return;}
+  var lo = Math.min.apply(null, values), hi = Math.max.apply(null, values);
+  if (hi - lo < 1) {lo -= 0.5; hi += 0.5;}
+  c.strokeStyle = '#734CA7'; c.lineWidth = 2 * ratio; c.beginPath();
+  values.forEach(function(v, i){
+    var x = w - (values.length - 1 - i) * w / 119, y = h - ratio - (v - lo) / (hi - lo) * (h - 2 * ratio);
+    if (i) {c.lineTo(x, y);} else {c.moveTo(x, y);}
+  });
+  c.stroke();
+}
+function showHealth(st){
+  var box = document.getElementById('tiles');
+  tiles.forEach(function(t, i){
+    if (!t.el) {
+      t.el = document.createElement('div'); t.el.className = 'tile';
+      t.el.innerHTML = '<small></small><b></b><small></small><canvas></canvas>';
+      t.el.firstChild.textContent = t.title;
+      t.values = [];
+      box.appendChild(t.el);
+    }
+    var v = t.value(st);
+    t.el.hidden = v === undefined;
+    if (v === undefined) {return;}
+    var text = t.text(st);
+    t.el.children[1].textContent = text[0]; t.el.children[2].textContent = text[1];
+    t.el.className = t.warn(st) ? 'tile warn' : 'tile';
+    t.values.push(v); if (t.values.length > 120) {t.values.shift();}
+    drawGraph(t.el.children[3], t.values);
+  });
+  var lines = ['Running for ' + duration(st.uptime) + ', started by: ' + st.reset + '.'];
+  if (st.psram !== undefined) {lines.push('PSRAM: ' + kb(st.psram) + ' free.');}
+  if (st.clients !== undefined) {lines.push("Devices on the Scout's network: " + st.clients + '.');}
+  lines.push({stopped: 'Stopped', page: 'Driven from the page', controller: 'Driven by a controller'}[st.driving] +
+             ', failsafe stops since boot: ' + st.stops + '.');
+  document.getElementById('health').textContent = lines.join('\n');
+}
+var healthTimer = null;
+function refreshHealth(){
+  fetch(document.location.origin+'/status?token='+token).then(checkResponse).then(function(r){return r.json();}).then(function(st){
+    showHealth(st);
+    if (st.controllers !== undefined) {showControllers(st);}
+  }).catch(function(e){ document.getElementById('health').textContent = "Couldn't reach the Scout."; });
+}
+document.getElementById('healthbox').addEventListener('toggle', function(){
+  window.clearInterval(healthTimer); healthTimer = null;
+  if (this.open) {refreshHealth(); healthTimer = window.setInterval(refreshHealth, 1000);}
+});
 //Bluetooth controllers. While pairing, the state is refreshed until a controller connects or the 60 seconds are over.
 function showControllers(st){
   var names = st.controllers.join(', ');
@@ -136,6 +213,7 @@ fetch(document.location.origin+'/status?token='+token).then(checkResponse).then(
   if (st.wifi !== undefined) {showWifi(st);}
   if (st.pagepassSet !== undefined) {showPagePassword(st);}
   if (st.controllers !== undefined) {showControllers(st);}
+  if (st.uptime !== undefined) {showHealth(st);}
   if (st.camera === 0) {noCamera();} else {source.src = streamURL;}
 }).catch(function(e){source.src = streamURL;}); // Status unavailable: try the video anyway
 // Functions for Controls via Keypress

@@ -20,6 +20,7 @@ unsigned long heartbeat = 0; // millis() of the last command, for the failsafe
 #include "img_converters.h"
 #include "Arduino.h"
 #include <mutex>
+#include <atomic>
 #include "esp_random.h"
 #include <Preferences.h>
 #include <WiFi.h>
@@ -128,6 +129,17 @@ static esp_err_t capture_handler(httpd_req_t *req){
     return res;
 }
 
+// Live stats for the page's Status section. sampleStats() updates them once a second, from loop().
+static std::atomic<uint32_t> framesSent{0}, videoBytes{0}; // Counted by stream_handler(), wrapping around is fine
+static unsigned failsafeStops = 0; // Since boot, under motorLock
+static std::mutex statsLock;
+static struct {
+    float temp = NAN, tempMax = NAN; // Chip temperature in °C, now and its peak since boot
+    int cpu[2] = {0, 0};             // Load of each core, in %
+    float fps = 0;                   // Video frames sent per second
+    uint32_t videoRate = 0;          // Video bytes sent per second
+} stats;
+
 static esp_err_t stream_handler(httpd_req_t *req){
     camera_fb_t * fb = NULL;
     esp_err_t res = ESP_OK;
@@ -171,6 +183,10 @@ static esp_err_t stream_handler(httpd_req_t *req){
         }
         if(res == ESP_OK){
             res = httpd_resp_send_chunk(req, _STREAM_BOUNDARY, strlen(_STREAM_BOUNDARY));
+        }
+        if(res == ESP_OK){
+            framesSent++;
+            videoBytes += _jpg_buf_len;
         }
         if(fb){
             esp_camera_fb_return(fb);
@@ -738,10 +754,26 @@ static esp_err_t settings_handler(httpd_req_t *req)
     return res;
 }
 
+// Why the Scout last started, for the page's Status section. The brownout detector is off (see setup()),
+// so a sagging supply restarts it as "power on".
+static const char *resetReason()
+{
+    switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power on";
+    case ESP_RST_SW: return "restart"; // Firmware update, Wi-Fi change
+    case ESP_RST_PANIC: return "crash";
+    case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: return "watchdog";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_EXT: return "reset pin";
+    case ESP_RST_DEEPSLEEP: return "deep sleep";
+    default: return "other";
+    }
+}
+
 static esp_err_t status_handler(httpd_req_t *req){
     if (!checkToken(req)) return ESP_FAIL;
     confirmFirmware(); // The page could load: keep a new firmware
-    static char json_response[1536]; // At most about 1000 bytes: 2 controller names and a network name of control characters
+    static char json_response[1536]; // At most about 1250 bytes: 2 controller names and a network name of control characters
 
     sensor_t * s = esp_camera_sensor_get();
     char * p = json_response;
@@ -772,6 +804,28 @@ static esp_err_t status_handler(httpd_req_t *req){
     p+=sprintf(p, "\"firmware\":\"");
     for (int i = 0; i < 8; i++) p+=sprintf(p, "%02x", elf[i]);
     p+=sprintf(p, "\",");
+    // Health, for the page's Status section: seconds since boot and why it started, internal memory (what Wi-Fi and
+    // Bluetooth need) free now, at its lowest since boot and as the largest block, free PSRAM, the Wi-Fi signal
+    // in dBm when joined to a network, the live stats above, what drives the motors and the failsafe stops since boot.
+    p+=sprintf(p, "\"uptime\":%lu,\"reset\":\"%s\",", (unsigned long)(millis() / 1000), resetReason());
+    p+=sprintf(p, "\"heap\":%lu,\"heapMin\":%lu,\"heapBlock\":%lu,", (unsigned long)ESP.getFreeHeap(),
+               (unsigned long)ESP.getMinFreeHeap(), (unsigned long)ESP.getMaxAllocHeap());
+    if (psramFound()) p+=sprintf(p, "\"psram\":%lu,", (unsigned long)ESP.getFreePsram());
+    if ((WiFi.getMode() & WIFI_MODE_STA) && WiFi.isConnected()) p+=sprintf(p, "\"rssi\":%d,", (int)WiFi.RSSI());
+    // The Wi-Fi channel, and the devices on the Scout's own network when it runs one
+    p+=sprintf(p, "\"channel\":%d,", (int)WiFi.channel());
+    if (WiFi.getMode() & WIFI_MODE_AP) p+=sprintf(p, "\"clients\":%d,", (int)WiFi.softAPgetStationNum());
+    {
+        std::lock_guard<std::mutex> lock(statsLock);
+        if (!isnan(stats.temp)) p+=sprintf(p, "\"temp\":%.1f,\"tempMax\":%.1f,", stats.temp, stats.tempMax);
+        p+=sprintf(p, "\"cpu\":[%d,%d],\"fps\":%.1f,\"video\":%lu,", stats.cpu[0], stats.cpu[1], stats.fps,
+                   (unsigned long)stats.videoRate);
+    }
+    {
+        std::lock_guard<std::mutex> lock(motorLock);
+        p+=sprintf(p, "\"driving\":\"%s\",\"stops\":%u,", !motorsRunning ? "stopped" : controllerDriving ? "controller" : "page",
+                   failsafeStops);
+    }
     // Bluetooth controllers, if built in: the connected ones' names, and the seconds left to pair one (0: not pairing)
     if (ControllersBuiltIn) {
         p+=sprintf(p, "\"controllers\":[");
@@ -944,5 +998,38 @@ void checkFailsafe()
     if (silence > 4000 && !controllerDriving && (motorsRunning || actstate != stp)) {
         Serial.printf("Stopping. Disconnected for: '%lu'ms\n", silence); // Notify and stop motors if no signal.
         car(5); // Also forgets the last command, so a later speed or trim change doesn't restart the motors
+        failsafeStops++;
     }
+}
+
+// Live stats, called from loop(): updates them once a second. The core loads come from the time each core's idle
+// task ran, which FreeRTOS counts in microseconds of esp_timer. The temperature sensor of the original ESP32 is rough:
+// a few degrees off, differently on each chip, so it's for watching trends.
+void sampleStats()
+{
+    static bool started = false;
+    static uint32_t lastTime, lastIdle[2], lastFrames, lastBytes;
+    uint32_t now = (uint32_t)esp_timer_get_time(); // Wraps around after 71 minutes, like the idle counters
+    if (started && now - lastTime < 1000000) return;
+    uint32_t idle[2] = {(uint32_t)ulTaskGetIdleRunTimeCounterForCore(0), (uint32_t)ulTaskGetIdleRunTimeCounterForCore(1)};
+    uint32_t frames = framesSent, bytes = videoBytes;
+    float temp = temperatureRead();
+    std::lock_guard<std::mutex> lock(statsLock);
+    stats.temp = temp;
+    if (isnan(stats.tempMax) || temp > stats.tempMax) stats.tempMax = temp;
+    if (started) {
+        uint32_t elapsed = now - lastTime;
+        for (int core = 0; core < 2; core++) {
+            uint32_t idleTime = idle[core] - lastIdle[core];
+            stats.cpu[core] = idleTime >= elapsed ? 0 : (int)(100 - (uint64_t)idleTime * 100 / elapsed);
+        }
+        stats.fps = (frames - lastFrames) * 1e6f / elapsed;
+        stats.videoRate = (uint64_t)(bytes - lastBytes) * 1000000 / elapsed;
+    }
+    started = true;
+    lastTime = now;
+    lastIdle[0] = idle[0];
+    lastIdle[1] = idle[1];
+    lastFrames = frames;
+    lastBytes = bytes;
 }

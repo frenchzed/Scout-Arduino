@@ -34,6 +34,8 @@ Updates since 2.3
   A new firmware that isn't confirmed by loading the page within 5 minutes is rolled back.
 - Optional Bluetooth game controllers (gamepad.cpp, off by default): paired from the page, they drive with the D-pad
   or the left stick. Needs the library made by tools/bluepad32/make_library.py.
+- Status section on the web page: chip temperature, CPU load, memory, Wi-Fi signal, video rate, the restart reason
+  and failsafe stops, live with graphs. sampleStats() measures them once a second.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
@@ -114,6 +116,7 @@ int maxconnection = 1; // Only allow one at a time
 // Webserver / Controls Function
 void startCameraServer();
 void checkFailsafe();
+void sampleStats();
 void loadSettings();
 void startControllers();
 String savedStringSetting(const char *key, const char *fallback);
@@ -290,6 +293,7 @@ void setup()
 
 void loop() {
   checkFailsafe(); // Stop the motors if the web page stopped sending commands
+  sampleStats(); // Live stats for the web page's Status section
   delay(500);
   // Uncomment below for WiFi Signal Strength via Serial
   // Serial.printf("RSSi: %ld dBm\n",WiFi.RSSI()); 

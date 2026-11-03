@@ -200,6 +200,18 @@ defaults, upload with *Tools → Erase All Flash Before Sketch Upload* enabled, 
 arduino-cli compile --upload --fqbn esp32:esp32:esp32cam:EraseFlash=all -p /dev/ttyUSB0 sketchbook/Scout32MX1508
 ```
 
+The **Status** section below shows how the rover is doing, updated every second while it's open, with
+a graph of the last 2 minutes for each tile:
+
+| Tile or line | What it shows |
+|--------------|---------------|
+| Chip temperature | The ESP32's own sensor, and the peak since boot. It's rough (a few degrees off, differently on each chip), so watch the trend |
+| CPU load | Each core's load, from the time FreeRTOS spends idle |
+| Free memory | Internal memory, what Wi-Fi and Bluetooth need: free now, lowest since boot, largest block |
+| Wi-Fi signal | When joined to a network, in dBm, and the channel |
+| Video | Frames and data sent per second, with a camera |
+| Below the tiles | Time since boot and why it started (power on, restart, crash, watchdog...), free PSRAM, devices on the rover's own network, what's driving and the failsafe stops since boot |
+
 **Failsafe:** if the rover receives no command for **4 seconds**, for example because the browser
 closed or Wi-Fi dropped, it stops the motors.
 
