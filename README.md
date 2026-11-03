@@ -270,7 +270,12 @@ license too (see `LICENSE-BTstack` in the library). Bluepad32 itself is Apache-2
    python3 tools/bluepad32/make_library.py
    ```
 
-2. Set `CONTROLLERS` to `1` at the top of `sketchbook/Scout32MX1508/gamepad.cpp`.
+2. Create `sketchbook/Scout32MX1508/local_config.h`, which git ignores, with:
+
+   ```c
+   #define CONTROLLERS 1
+   ```
+
 3. Build as usual, telling the build where the library is:
    - **arduino-cli:** add `--libraries sketchbook/libraries`, for example
      `arduino-cli compile --fqbn esp32:esp32:esp32cam --libraries sketchbook/libraries sketchbook/Scout32MX1508`.

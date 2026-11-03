@@ -11,8 +11,15 @@
 // a controller out of range or out of battery disconnects within about 2 seconds (the link supervision
 // timeout: 2 seconds for Bluetooth Classic, BTstack's 0.72 seconds for Bluetooth LE).
 //
-// Off by default. To build them in, make the library (see the README), then set CONTROLLERS to 1.
+// Off by default. To build them in, make the library (see the README), then set CONTROLLERS to 1 in
+// local_config.h, next to this file, which git ignores:
+//   #define CONTROLLERS 1
+#if __has_include("local_config.h")
+#include "local_config.h"
+#endif
+#ifndef CONTROLLERS
 #define CONTROLLERS 0
+#endif
 
 #include <Arduino.h>
 

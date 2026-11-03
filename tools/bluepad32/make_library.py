@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Builds the library Bluetooth game controllers need, in sketchbook/libraries/Scout32Bluepad32.
 
-The firmware only uses it with CONTROLLERS set to 1 in gamepad.cpp. Run this once before compiling that, and again
-after changing the pinned versions or the files next to this script:
+The firmware only uses it with CONTROLLERS set to 1, in sketchbook/Scout32MX1508/local_config.h (see gamepad.cpp).
+Run this once before compiling that, and again after changing the pinned versions or the files next to this script:
 
     python3 tools/bluepad32/make_library.py
 

@@ -1,5 +1,7 @@
 # Firmware update password, see app_server.cpp
 sketchbook/Scout32MX1508/ota_password.h
+# Your own build options, see gamepad.cpp
+sketchbook/Scout32MX1508/local_config.h
 # Arduino IDE "Export Compiled Binary" output
 sketchbook/Scout32MX1508/build/
 # Python bytecode
