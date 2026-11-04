@@ -57,11 +57,14 @@ static int pairedCount = 0;
 // What the page shows: read by the web server, written by the Bluetooth task
 static std::mutex stateLock;
 static char names[Slots][48]; // Connected controllers, "" if none
+static int signals[Slots];    // Their signal, in dB below the good range (0: good), NoSignal until measured
 static bool pairing = false;
 static uint32_t pairingStart;
 
 static uint8_t lastDirection[Slots]; // Each controller's, to act on changes only
 static btstack_timer_source_t pairingTimer;
+static btstack_timer_source_t signalTimer; // Measures the connected controllers' signal every second
+static const int NoSignal = 127;
 static std::atomic<bool> started{false}; // Set once BTstack runs: requests can be queued
 
 static bool isPaired(const bd_addr_t addr)
@@ -99,10 +102,40 @@ static void stopPairing()
 
 static void pairingTimeout(btstack_timer_source_t *) { stopPairing(); }
 
-// Logs the switches to and from sniff mode
+// Asks the Bluetooth controller for each connected controller's signal. The answers come to onHciEvent(). Only for
+// Bluetooth Classic: the radio then answers in dB below the good range, but in dBm for Bluetooth LE.
+static void measureSignals(btstack_timer_source_t *)
+{
+    for (int i = 0; i < Slots; i++) {
+        uni_hid_device_t *d = uni_hid_device_get_instance_for_idx(i);
+        bool ready;
+        {
+            std::lock_guard<std::mutex> lock(stateLock);
+            ready = names[i][0];
+        }
+        if (d && ready && uni_bt_conn_is_connected(&d->conn) && d->conn.protocol != UNI_BT_CONN_PROTOCOL_BLE)
+            gap_read_rssi(d->conn.handle);
+    }
+    btstack_run_loop_set_timer(&signalTimer, 1000);
+    btstack_run_loop_add_timer(&signalTimer);
+}
+
+// Stores the signal strengths, and logs the switches to and from sniff mode
 static void onHciEvent(uint8_t type, uint16_t channel, uint8_t *packet, uint16_t size)
 {
-    if (type != HCI_EVENT_PACKET || hci_event_packet_get_type(packet) != HCI_EVENT_MODE_CHANGE) return;
+    if (type != HCI_EVENT_PACKET) return;
+    if (hci_event_packet_get_type(packet) == GAP_EVENT_RSSI_MEASUREMENT) {
+        hci_con_handle_t handle = gap_event_rssi_measurement_get_con_handle(packet);
+        int rssi = (int8_t)gap_event_rssi_measurement_get_rssi(packet);
+        for (int i = 0; i < Slots; i++) {
+            uni_hid_device_t *d = uni_hid_device_get_instance_for_idx(i);
+            if (!d || d->conn.handle != handle) continue;
+            std::lock_guard<std::mutex> lock(stateLock);
+            if (names[i][0]) signals[i] = rssi;
+        }
+        return;
+    }
+    if (hci_event_packet_get_type(packet) != HCI_EVENT_MODE_CHANGE) return;
     uint8_t mode = hci_event_mode_change_get_mode(packet);
     Serial.printf("Controllers: link in %s mode, %.2f ms (status %u)\n", mode == 2 ? "sniff" : mode == 0 ? "active" : "hold",
                   hci_event_mode_change_get_interval(packet) * 0.625, hci_event_mode_change_get_status(packet));
@@ -119,6 +152,8 @@ static void onInitComplete()
     hci_add_event_handler(&hciEvents);
     uni_bt_stop_scanning_unsafe(); // Only while pairing
     uni_bt_allow_incoming_connections(true); // Paired controllers connect to the Scout
+    btstack_run_loop_set_timer_handler(&signalTimer, measureSignals);
+    measureSignals(&signalTimer);
     Serial.printf("Controllers: Bluetooth ready, %d paired\n", pairedCount);
     started = true;
 }
@@ -149,6 +184,7 @@ static uni_error_t onReady(uni_hid_device_t *d)
         gap_sniff_mode_enter(d->conn.handle, SniffMin, SniffMax, 4, 1);
     std::lock_guard<std::mutex> lock(stateLock);
     snprintf(names[idx], sizeof(names[idx]), "%.47s", d->name[0] ? d->name : bd_addr_to_str(d->conn.btaddr));
+    signals[idx] = NoSignal;
     return UNI_ERROR_SUCCESS;
 }
 
@@ -251,13 +287,14 @@ bool forgetControllers()
     return true;
 }
 
-// For /status: copies the name of connected controller i (0 to Slots - 1) to out, "" if none.
-// Returns false once i is past the last slot.
-bool controllerName(int i, char *out, size_t len)
+// For /status: copies the name of connected controller i (0 to Slots - 1) to out, "" if none, and its signal
+// to signal: dB below the good range (0: good), 127 if not measured (yet, or Bluetooth LE). Returns false once i is past the last slot.
+bool controllerName(int i, char *out, size_t len, int *signal)
 {
     if (i < 0 || i >= Slots) return false;
     std::lock_guard<std::mutex> lock(stateLock);
     snprintf(out, len, "%s", names[i]);
+    *signal = signals[i];
     return true;
 }
 
@@ -294,7 +331,7 @@ void startControllers()
 #else // Without controllers. Bluetooth stays off, and the core frees its memory.
 bool pairController() { return false; }
 bool forgetControllers() { return false; }
-bool controllerName(int, char *, size_t) { return false; }
+bool controllerName(int, char *, size_t, int *) { return false; }
 int pairingLeft() { return 0; }
 void startControllers() {}
 #endif

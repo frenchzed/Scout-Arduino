@@ -60,6 +60,13 @@ function duration(s){
   if (s < 86400) {return Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min';}
   return Math.floor(s / 86400) + ' d ' + Math.floor(s % 86400 / 3600) + ' h';
 }
+//The connected controller with the best measured signal, undefined if none. Its rssi is in dB below the good range, 0: good.
+function bestController(st){
+  var best;
+  (st.controllers || []).forEach(function(c){ if (c.rssi !== undefined && (!best || c.rssi > best.rssi)) {best = c;} });
+  return best;
+}
+function signal(rssi){ return rssi === 0 ? 'good' : rssi + ' dB'; }
 //Each tile: its title, the value graphed (undefined: the tile is hidden), the text shown under it, and when to warn.
 var tiles = [
   {title: 'Chip temperature', value: function(st){ return st.temp; },
@@ -74,6 +81,9 @@ var tiles = [
   {title: 'Wi-Fi signal', value: function(st){ return st.rssi; },
    text: function(st){ return [st.rssi + ' dBm', (st.rssi >= -60 ? 'good' : st.rssi >= -70 ? 'fair' : 'weak') + ', channel ' + st.channel]; },
    warn: function(st){ return st.rssi < -75; }},
+  {title: 'Bluetooth signal', value: function(st){ return bestController(st) ? bestController(st).rssi : undefined; },
+   text: function(st){ return [signal(bestController(st).rssi), bestController(st).name]; },
+   warn: function(st){ return bestController(st).rssi < -30; }},
   {title: 'Video', value: function(st){ return st.camera ? st.fps : undefined; },
    text: function(st){ return [st.fps.toFixed(1) + ' fps', kb(st.video) + '/s']; },
    warn: function(st){ return false; }}
@@ -130,7 +140,7 @@ document.getElementById('healthbox').addEventListener('toggle', function(){
 });
 //Bluetooth controllers. While pairing, the state is refreshed until a controller connects or the 60 seconds are over.
 function showControllers(st){
-  var names = st.controllers.join(', ');
+  var names = st.controllers.map(function(c){ return c.rssi === undefined ? c.name : c.name + ' (signal ' + signal(c.rssi) + ')'; }).join(', ');
   var state = names ? 'Connected: ' + names + '.' : 'No controller connected.';
   if (st.pairing) {state += ' Pairing, ' + st.pairing + ' seconds left: put the controller in pairing mode.';}
   document.getElementById('controllerstate').textContent = state;

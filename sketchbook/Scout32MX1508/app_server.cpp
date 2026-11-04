@@ -34,7 +34,7 @@ unsigned long heartbeat = 0; // millis() of the last command, for the failsafe
 extern const bool ControllersBuiltIn;
 bool pairController();
 bool forgetControllers();
-bool controllerName(int i, char *out, size_t len);
+bool controllerName(int i, char *out, size_t len, int *signal);
 int pairingLeft();
 
 // Wi-Fi state, from startWiFi() in the ino
@@ -773,7 +773,7 @@ static const char *resetReason()
 static esp_err_t status_handler(httpd_req_t *req){
     if (!checkToken(req)) return ESP_FAIL;
     confirmFirmware(); // The page could load: keep a new firmware
-    static char json_response[1536]; // At most about 1250 bytes: 2 controller names and a network name of control characters
+    static char json_response[1536]; // At most about 1300 bytes: 2 controller names and a network name of control characters
 
     sensor_t * s = esp_camera_sensor_get();
     char * p = json_response;
@@ -826,16 +826,20 @@ static esp_err_t status_handler(httpd_req_t *req){
         p+=sprintf(p, "\"driving\":\"%s\",\"stops\":%u,", !motorsRunning ? "stopped" : controllerDriving ? "controller" : "page",
                    failsafeStops);
     }
-    // Bluetooth controllers, if built in: the connected ones' names, and the seconds left to pair one (0: not pairing)
+    // Bluetooth controllers, if built in: the connected ones' names and signals in dB below the good range (0:
+    // good, left out until measured, and for Bluetooth LE), and the seconds left to pair one (0: not pairing)
     if (ControllersBuiltIn) {
         p+=sprintf(p, "\"controllers\":[");
         char name[48];
+        int signal;
         bool first = true;
-        for (int i = 0; controllerName(i, name, sizeof(name)); i++) {
+        for (int i = 0; controllerName(i, name, sizeof(name), &signal); i++) {
             if (!name[0]) continue;
             if (!first) *p++ = ',';
             first = false;
-            p+=jsonString(p, name);
+            p+=sprintf(p, "{\"name\":"); p+=jsonString(p, name);
+            if (signal != 127) p+=sprintf(p, ",\"rssi\":%d", signal);
+            *p++ = '}';
         }
         p+=sprintf(p, "],\"pairing\":%d,", pairingLeft());
     }

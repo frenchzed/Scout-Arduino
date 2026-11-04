@@ -36,6 +36,7 @@ Updates since 2.3
   or the left stick. Needs the library made by tools/bluepad32/make_library.py.
 - Status section on the web page: chip temperature, CPU load, memory, Wi-Fi signal, video rate, the restart reason
   and failsafe stops, live with graphs. sampleStats() measures them once a second.
+- The controllers' Bluetooth signal, on the page with the stats.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
