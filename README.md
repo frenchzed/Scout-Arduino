@@ -209,7 +209,7 @@ a graph of the last 2 minutes for each tile:
 | CPU load | Each core's load, from the time FreeRTOS spends idle |
 | Free memory | Internal memory, what Wi-Fi and Bluetooth need: free now, lowest since boot, largest block |
 | Wi-Fi signal | When joined to a network, in dBm, and the channel |
-| Bluetooth signal | With a controller connected, the best one's signal: "good", or how many dB below good. One stayed connected at −41 dB, across a house. Bluetooth LE controllers don't show it |
+| Bluetooth signal | With a controller connected, the best one's signal: "good", or how many dB below good. A Zero 2 still drove fine at −42 dB, across a house, so it doesn't turn red. Bluetooth LE controllers don't show it |
 | Video | Frames and data sent per second, with a camera |
 | Below the tiles | Time since boot and why it started (power on, restart, crash, watchdog...), free PSRAM, devices on the rover's own network, what's driving and the failsafe stops since boot |
 
