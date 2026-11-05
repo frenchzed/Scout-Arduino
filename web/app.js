@@ -271,13 +271,14 @@ var rightrelease = new KeyboardEvent('keyup', {'keyCode':39, 'which':39});
     else if (keyforward) {currentcommand = 1;} //Set Direction Forward
     else if (keybackward) {currentcommand = 2;} // Set Direction Backward
     else {currentcommand = 5;} // Stop
-    // Send on new input, and every 3 seconds while driving for the failsafe. Not while stopped: a Bluetooth controller may be driving.
-    if ((currentcommand != oldcommand) || ((currentcommand != 5) && (commandcounter > 30))){
+    // Send on new input, and every second while driving for the 4 second failsafe, so a late request or two doesn't stop
+    // the Scout. Not while stopped: a Bluetooth controller may be driving.
+    if ((currentcommand != oldcommand) || ((currentcommand != 5) && (commandcounter > 8))){
       sendCommand(currentcommand);}
     else {commandcounter++;} //Increment non-send command counter.
   }, 100);
   //Stop if the page loses focus or is hidden. The keyup may never arrive (e.g. switching window while holding a key),
-  //and the 3 second resend above would otherwise keep the Scout driving forever.
+  //and the resend every second above would otherwise keep the Scout driving forever.
   function releaseAll(){
     keyforward = 0; keybackward = 0; keyleft = 0; keyright = 0;
     if (oldcommand != 5) {sendCommand(5);} // Only if this page was driving
