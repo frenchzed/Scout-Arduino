@@ -72,23 +72,33 @@ httpd_handle_t camera_httpd = NULL;
 static char token[33];
 static const char* TOKEN_MARKER = "%TOKEN%"; // Replaced with the token when index.html is served
 
-// Sends 403 and returns false unless the request's query has token=<token>.
-static bool checkToken(httpd_req_t *req){
+// True if given is the token. Compares the whole buffers, so the time taken doesn't depend on where they differ.
+static bool isToken(const char *given){
+    char padded[sizeof(token)] = {0,};
+    if (strlen(given) < sizeof(token)) strcpy(padded, given);
+    unsigned char diff = 0;
+    for (size_t i = 0; i < sizeof(token); i++) diff |= padded[i] ^ token[i]; // Includes the terminator, so length counts
+    return !diff && token[0];
+}
+
+// True if the request's query has token=<token>.
+static bool tokenMatches(httpd_req_t *req){
     char query[128];
     char given[sizeof(token)] = {0,};
     size_t len = httpd_req_get_url_query_len(req);
     if (len == 0 || len >= sizeof(query) ||
         httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
         httpd_query_key_value(query, "token", given, sizeof(given)) != ESP_OK) { // Also fails if too long
-        memset(given, 0, sizeof(given));
+        given[0] = 0;
     }
-    unsigned char diff = 0;
-    for (size_t i = 0; i < sizeof(token); i++) diff |= given[i] ^ token[i]; // Includes the terminator, so length counts
-    if (diff || !token[0]) {
-        httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Missing or old token, reload the page");
-        return false;
-    }
-    return true;
+    return isToken(given);
+}
+
+// Sends 403 and returns false unless the request's query has token=<token>.
+static bool checkToken(httpd_req_t *req){
+    if (tokenMatches(req)) return true;
+    httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Missing or old token, reload the page");
+    return false;
 }
 
 static size_t jpg_encode_stream(void * arg, size_t index, const void* data, size_t len){
@@ -409,6 +419,60 @@ void controllerDisconnected()
     controllerDriving = false;
 }
 
+// The page sends its drive commands over a WebSocket, /ws, so they arrive in order. Its first message is
+// "token <token>" (this server doesn't let the handshake be checked), then "car <command>". Until it's open the
+// page sends them to /control like the settings. If the page that last drove closes its WebSocket while the
+// Scout moves (reloaded, tab closed), the Scout stops straight away instead of waiting for the failsafe.
+// A WebSocket with the right token gets a session context, which identifies it. The server frees it when the
+// connection closes.
+static void *pageDriver = NULL; // The WebSocket the last drive command came from, NULL if none or HTTP. Under motorLock.
+
+// A drive command from the page, from a WebSocket or HTTP (driver NULL). Call with motorLock held.
+static void pageCar(int val, void *driver)
+{
+    heartbeat = millis();
+    controllerDriving = false;
+    pageDriver = driver;
+    car(val);
+}
+
+static void pageSocketClosed(void *ctx)
+{
+    {
+        std::lock_guard<std::mutex> lock(motorLock);
+        if (pageDriver == ctx) {
+            pageDriver = NULL;
+            if (!controllerDriving && (motorsRunning || actstate != stp)) {
+                Serial.println("The page driving the Scout closed, stopping");
+                car(5);
+            }
+        }
+    }
+    free(ctx);
+}
+
+static esp_err_t ws_handler(httpd_req_t *req)
+{
+    if (req->method == HTTP_GET) return ESP_OK; // The handshake, which this server answers without calling it
+    httpd_ws_frame_t frame = {};
+    if (httpd_ws_recv_frame(req, &frame, 0) != ESP_OK) return ESP_FAIL; // Its length
+    char text[48] = {0,};
+    if (frame.len >= sizeof(text)) return ESP_FAIL; // Not from the page: returning an error closes it
+    frame.payload = (uint8_t *)text;
+    if (httpd_ws_recv_frame(req, &frame, sizeof(text) - 1) != ESP_OK) return ESP_FAIL;
+    if (frame.type != HTTPD_WS_TYPE_TEXT) return ESP_OK; // Ignored
+    if (!req->sess_ctx) { // The first message: the token, or it's closed
+        if (strncmp(text, "token ", 6) || !isToken(text + 6)) return ESP_FAIL;
+        req->sess_ctx = malloc(1);
+        req->free_ctx = pageSocketClosed;
+        return req->sess_ctx ? ESP_OK : ESP_FAIL;
+    }
+    if (strncmp(text, "car ", 4)) return ESP_OK; // Ignored
+    std::lock_guard<std::mutex> lock(motorLock);
+    pageCar(atoi(text + 4), req->sess_ctx);
+    return ESP_OK;
+}
+
 static esp_err_t cmd_handler(httpd_req_t *req)
 {
     if (!checkToken(req)) return ESP_FAIL;
@@ -454,9 +518,11 @@ static esp_err_t cmd_handler(httpd_req_t *req)
     }
 
     motorLock.lock(); // No return until the unlock below. Not held while sending the response.
-    heartbeat = millis();
-    if (isCar) { controllerDriving = false; car(val); }
-    else res = applySetting(variable, val);
+    if (isCar) pageCar(val, NULL);
+    else {
+        heartbeat = millis();
+        res = applySetting(variable, val);
+    }
     motorLock.unlock();
 
     if(res){ return httpd_resp_send_500(req); }
@@ -964,6 +1030,12 @@ void startCameraServer()
         .user_ctx  = NULL
     };
 
+    httpd_uri_t ws_uri = {};
+    ws_uri.uri = "/ws";
+    ws_uri.method = HTTP_GET;
+    ws_uri.handler = ws_handler;
+    ws_uri.is_websocket = true;
+
     httpd_uri_t update_uri = {
         .uri       = "/update",
         .method    = HTTP_POST,
@@ -994,6 +1066,7 @@ void startCameraServer()
         httpd_register_uri_handler(camera_httpd, &capture_uri);
         httpd_register_uri_handler(camera_httpd, &settings_uri);
         httpd_register_uri_handler(camera_httpd, &update_uri);
+        httpd_register_uri_handler(camera_httpd, &ws_uri);
         httpd_register_uri_handler(camera_httpd, &file_uri);
     }
     config.uri_match_fn = NULL; // The stream server matches exactly

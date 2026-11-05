@@ -260,8 +260,24 @@ var rightrelease = new KeyboardEvent('keyup', {'keyCode':39, 'which':39});
   var currentcommand=0;
   var oldcommand=5; // Stopped: opening the page doesn't send a stop, which would interrupt a Bluetooth controller
   var commandcounter=0;
+  //Drive commands go over a WebSocket, so they arrive in order, and the Scout stops straight away if this page
+  //closes while driving. Its first message is the token: the Scout closes it if that's wrong. Until it's open, or
+  //if it closes, they go to /control like the settings, which answers 403 after a restart so the page reloads.
+  //It reconnects every 2 seconds.
+  var socket = null;
+  function openSocket(){
+    var s;
+    try {s = new WebSocket(document.location.origin.replace(/^http/, 'ws') + '/ws');}
+    catch (e) {return;} // Not served by the Scout (the page opened as a file)
+    s.onopen = function(){ s.send('token ' + token); socket = s; };
+    s.onclose = function(){ if (socket === s) {socket = null;} window.setTimeout(openSocket, 2000); };
+  }
+  openSocket();
+  //Leaving the page can keep it in the browser's back/forward cache, socket open: close it, it reconnects if the page is back
+  window.addEventListener('pagehide', function(){ if (socket) {socket.close();} });
   function sendCommand(command){
-    control('car', command); // Send the command for controls.
+    if (socket && (socket.readyState === WebSocket.OPEN)) {socket.send('car ' + command);}
+    else {control('car', command);}
     oldcommand = command;
     commandcounter = 0;
   }

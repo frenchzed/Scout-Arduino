@@ -17,16 +17,21 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // --- Mock Scout: serves web/ like the firmware, keeps settings, and logs the requests ---
 
 const scout = {
-  token: '', badPage: false, state: {}, log: [], btRunning: true, pairUntil: 0, pagePass: '',
+  token: '', badPage: false, state: {}, log: [], btRunning: true, pairUntil: 0, sockets: new Set(), noSocket: false,
   reset(state) {
     this.token = crypto.randomBytes(16).toString('hex');
-    this.badPage = false; this.btRunning = true; this.pairUntil = 0; this.log = [];
+    this.badPage = false; this.btRunning = true; this.pairUntil = 0; this.log = []; this.noSocket = false;
     this.state = {camera: 1, framesize: 3, quality: 20, speed: 5, trim: -100, rotation: 270, flash: 50,
                   wifi: 'ap', ssid: '', apName: 'Scout32', hostname: 'Scout32', appassSet: 0, pagepassSet: 0, ...state};
   },
-  reboot() { this.token = crypto.randomBytes(16).toString('hex'); }, // A new token, like a restart
+  reboot() { // A new token, and the WebSockets close, like a restart
+    this.token = crypto.randomBytes(16).toString('hex');
+    for (const sock of this.sockets) sock.destroy();
+  },
   requests(re) { return this.log.filter(l => re.test(l)); },
-  cars() { return this.requests(/var=car/).map(l => +l.match(/val=(\d+)/)[1]); },
+  // Drive commands, over HTTP or the WebSocket
+  cars() { return this.requests(/var=car|WS car/).map(l => +l.match(/(?:val=|WS car )(\d+)/)[1]); },
+  httpCars() { return this.requests(/var=car/).length; },
 };
 
 function respond(req, res, body) {
@@ -84,6 +89,35 @@ const server = http.createServer((req, res) => {
   req.on('end', () => respond(req, res, body.length > 200 ? `(${body.length} bytes)` : body));
 });
 
+// The WebSocket, /ws: like the rover, its first message must be the token, or it's closed.
+// Logs "WS open" once the token matched, "WS refused", "WS car <n>" for each command, and "WS closed".
+server.on('upgrade', (req, sock) => {
+  if (new URL(req.url, 'http://x').pathname !== '/ws' || scout.noSocket) { sock.destroy(); return; }
+  const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+  const note = text => scout.log.push(`${Date.now()} ${text}`);
+  let checked = false, buf = Buffer.alloc(0);
+  scout.sockets.add(sock);
+  sock.on('data', d => {
+    buf = Buffer.concat([buf, d]);
+    while (buf.length >= 6) { // The page's frames are short and masked: 2 header bytes, 4 mask bytes, then the text
+      const op = buf[0] & 0x0f, len = buf[1] & 0x7f;
+      if (len > 125 || buf.length < 6 + len) break;
+      const text = Buffer.from(buf.subarray(6, 6 + len).map((b, i) => b ^ buf[2 + (i % 4)])).toString();
+      buf = buf.subarray(6 + len);
+      if (op === 8) { sock.write(Buffer.from([0x88, 0])); sock.destroy(); return; } // Close: answer, like the rover
+      if (op !== 1) continue;
+      if (!checked) {
+        if (text !== `token ${scout.token}`) { note('WS refused'); sock.destroy(); return; }
+        checked = true;
+        note('WS open');
+      } else note(`WS ${text}`);
+    }
+  });
+  sock.on('close', () => { scout.sockets.delete(sock); if (checked) note('WS closed'); });
+  sock.on('error', () => {});
+});
+
 // --- Chrome, driven over the DevTools protocol ---
 
 function findChrome() {
@@ -133,8 +167,9 @@ async function E(expr) {
 const key = (type, k, code) => cdp('Input.dispatchKeyEvent', {type, key: k, code: k, windowsVirtualKeyCode: code});
 
 // Loads the page against a fresh mock Scout. Dialogs (confirm) answer window.answer, true by default.
-async function load(state = {}) {
+async function load(state = {}, mock = {}) {
   scout.reset(state);
+  Object.assign(scout, mock);
   exceptions = [];
   await cdp('Page.navigate', {url: `http://127.0.0.1:${PORT}/`});
   await sleep(1200);
@@ -186,9 +221,10 @@ const tests = {
     await key('keyUp', 'ArrowUp', 38);
     await sleep(1500);
     check('holding up resends forward every second, release stops once', JSON.stringify(scout.cars()) === '[1,1,1,5]', scout.cars());
-    const times = scout.requests(/var=car&val=1/).map(l => +l.split(' ')[0]);
+    const times = scout.requests(/var=car&val=1|WS car 1/).map(l => +l.split(' ')[0]);
     const gaps = times.slice(1).map((t, i) => t - times[i]);
     check('the resends are a second apart', gaps.length === 2 && gaps.every(g => g > 800 && g < 1300), gaps);
+    check('they go over the WebSocket', scout.httpCars() === 0 && scout.requests(/WS open/).length === 1, scout.log);
 
     scout.log = [];
     await E(`window.dispatchEvent(new Event('blur'))`);
@@ -206,6 +242,29 @@ const tests = {
     await sleep(400);
     await key('keyUp', 'ArrowUp', 38);
     check('arrows in a text field don\'t drive', scout.cars().length === 0, scout.cars());
+    noExceptions();
+  },
+
+  async socket() {
+    await load({}, {noSocket: true});
+    await key('keyDown', 'ArrowUp', 38);
+    await sleep(300);
+    await key('keyUp', 'ArrowUp', 38);
+    await sleep(300);
+    check('without the WebSocket, commands go over HTTP', scout.httpCars() === 2 && JSON.stringify(scout.cars()) === '[1,5]', scout.log);
+    scout.noSocket = false;
+    await sleep(2500);
+    scout.log = [];
+    await key('keyDown', 'ArrowUp', 38);
+    await sleep(300);
+    check('it reconnects, then commands use it', scout.httpCars() === 0 && JSON.stringify(scout.cars()) === '[1]', scout.log);
+    await cdp('Page.navigate', {url: 'about:blank'});
+    await sleep(500);
+    check('leaving the page closes it, which stops the rover', scout.requests(/WS closed/).length === 1, scout.log);
+    const history = (await cdp('Page.getNavigationHistory')).result;
+    await cdp('Page.navigateToHistoryEntry', {entryId: history.entries[history.currentIndex - 1].id});
+    await sleep(3000);
+    check('coming back opens it again', scout.requests(/WS open/).length === 1, scout.log);
     noExceptions();
   },
 

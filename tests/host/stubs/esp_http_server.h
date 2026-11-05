@@ -14,7 +14,9 @@ typedef enum { HTTPD_400_BAD_REQUEST, HTTPD_401_UNAUTHORIZED, HTTPD_403_FORBIDDE
 #define HTTPD_RESP_USE_STRLEN -1
 #define HTTPD_SOCK_ERR_TIMEOUT -3
 typedef enum { HTTP_GET, HTTP_POST } httpd_method_t;
-typedef struct { const char *uri; size_t content_len; std::string reqbody; size_t recvpos; int timeouts; std::string query, status, type, body; int code; } httpd_req_t;
+typedef void (*httpd_free_ctx_fn_t)(void *ctx);
+typedef struct { const char *uri; size_t content_len; std::string reqbody; size_t recvpos; int timeouts; std::string query, status, type, body; int code;
+  int method; httpd_handle_t handle; void *sess_ctx; httpd_free_ctx_fn_t free_ctx; int wstype; std::string wsdata; } httpd_req_t;
 typedef struct { const char *uri; httpd_method_t method; esp_err_t (*handler)(httpd_req_t*); void *user_ctx; } httpd_uri_t;
 size_t httpd_req_get_url_query_len(httpd_req_t*);
 esp_err_t httpd_req_get_url_query_str(httpd_req_t*, char*, size_t);
@@ -28,3 +30,7 @@ esp_err_t httpd_resp_set_type(httpd_req_t*, const char*);
 esp_err_t httpd_resp_set_status(httpd_req_t*, const char*);
 esp_err_t httpd_req_get_hdr_value_str(httpd_req_t*, const char*, char*, size_t);
 int httpd_req_recv(httpd_req_t*, char*, size_t);
+// WebSocket: a request carries one received frame (wstype, wsdata)
+typedef enum { HTTPD_WS_TYPE_CONTINUE = 0x0, HTTPD_WS_TYPE_TEXT = 0x1, HTTPD_WS_TYPE_BINARY = 0x2 } httpd_ws_type_t;
+typedef struct { bool final; bool fragmented; httpd_ws_type_t type; uint8_t *payload; size_t len; } httpd_ws_frame_t;
+esp_err_t httpd_ws_recv_frame(httpd_req_t*, httpd_ws_frame_t*, size_t);

@@ -214,7 +214,11 @@ a graph of the last 2 minutes for each tile:
 | Below the tiles | Time since boot and why it started (power on, restart, crash, watchdog...), free PSRAM, devices on the rover's own network, what's driving and the failsafe stops since boot |
 
 **Failsafe:** if the rover receives no command for **4 seconds**, for example because the browser
-closed or Wi-Fi dropped, it stops the motors.
+closed or Wi-Fi dropped, it stops the motors. While you drive, the page sends its commands over a
+WebSocket (`/ws`), so they arrive in order, and resends them every second. If the page driving the
+rover closes or reloads, the rover stops straight away. Behind a reverse proxy, the proxy has to pass
+WebSockets through (Traefik and nginx with `proxy_set_header Upgrade` do); if it can't, the page
+falls back to plain requests.
 
 The video stream is also available on its own at `http://192.168.4.1:81/stream?token=...`, and a
 single still frame at `http://192.168.4.1/capture?token=...`. The rover prints the token on the

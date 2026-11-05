@@ -40,6 +40,8 @@ esp_err_t httpd_req_get_url_query_str(httpd_req_t*r,char*b,size_t n){ if(r->quer
 esp_err_t httpd_resp_send_err(httpd_req_t*r,httpd_err_code_t c,const char*m){r->code=c==HTTPD_403_FORBIDDEN?403:c==HTTPD_401_UNAUTHORIZED?401:400;r->body=m;return ESP_OK;}
 esp_err_t httpd_resp_send_500(httpd_req_t*r){r->code=500;return ESP_OK;}
 esp_err_t httpd_resp_send_404(httpd_req_t*r){r->code=404;return ESP_OK;}
+esp_err_t httpd_ws_recv_frame(httpd_req_t*r,httpd_ws_frame_t*f,size_t max){ f->type=(httpd_ws_type_t)r->wstype; f->len=r->wsdata.size();
+  if(!max) return ESP_OK; if(f->len>max) return ESP_FAIL; memcpy(f->payload,r->wsdata.data(),f->len); return ESP_OK; }
 esp_err_t httpd_resp_send(httpd_req_t*r,const char*b,ssize_t n){if(!r->code)r->code=r->status.empty()?200:atoi(r->status.c_str()); if(b)r->body.assign(b,n<0?strlen(b):n);return ESP_OK;}
 esp_err_t httpd_resp_send_chunk(httpd_req_t*r,const char*b,ssize_t n){r->code=200;if(b)r->body.append(b,n);return ESP_OK;}
 std::map<std::string,std::string> respHdrs; esp_err_t httpd_resp_set_hdr(httpd_req_t*,const char*f,const char*v){respHdrs[f]=v; return ESP_OK;}
@@ -72,7 +74,7 @@ void boot(){ speed=8*endpoint; trim=0; lights=10; rotation=0; carcommand=5; acts
 httpd_req_t post(std::string body, int timeouts=0, const char*tok=nullptr){ httpd_req_t r{}; r.query=std::string("token=")+(tok?tok:token); r.reqbody=body; r.content_len=body.size(); r.timeouts=timeouts; settings_handler(&r); return r; }
 #include <string>
 static bool jsonValid(const std::string&j){ std::string cmd="python3 -c 'import json,sys; json.loads(sys.stdin.read())' <<'XEOF'\n"+j+"\nXEOF"; return system(cmd.c_str())==0; }
-void wifiTests(); void otaTests(); void authTests(); void controllerTests(); void healthTests();
+void wifiTests(); void otaTests(); void authTests(); void controllerTests(); void healthTests(); void socketTests();
 // The status without the health fields, which healthTests() checks
 std::string noHealth(std::string st){ size_t a=st.find("\"uptime\""), b=st.find("\"stops\""); if(a==std::string::npos||b==std::string::npos) return st; b=st.find(',',b); return st.erase(a,b+1-a); }
 int main(){
@@ -128,6 +130,7 @@ int main(){
   authTests();
   controllerTests();
   healthTests();
+  socketTests();
   printf("%d/%d checks passed\n",checks-fails,checks); return fails!=0;
 }
 
@@ -364,4 +367,49 @@ void healthTests(){
   boot(); unsigned s0=failsafeStops; now=200000; heartbeat=now; ctl("car","1"); now+=5000; checkFailsafe(); checkFailsafe();
   CHECK(failsafeStops==s0+1 && status().find("\"stops\":"+std::to_string(s0+1))!=std::string::npos);
   now=0;
+}
+
+// A WebSocket from the page. Like the real server, the handler only sees its messages, not the handshake: the
+// first one must be the token. Returning an error closes it.
+struct Socket { void *ctx=nullptr; httpd_free_ctx_fn_t freeCtx=nullptr; };
+static esp_err_t wsSend(Socket &so, std::string text, int type=HTTPD_WS_TYPE_TEXT){ httpd_req_t r{}; r.method=-1; r.sess_ctx=so.ctx; r.free_ctx=so.freeCtx;
+  r.wstype=type; r.wsdata=text; esp_err_t e=ws_handler(&r); so.ctx=r.sess_ctx; so.freeCtx=r.free_ctx; return e; }
+static esp_err_t wsOpen(Socket &so, const char *tok=nullptr){ return wsSend(so, std::string("token ")+(tok?tok:token)); }
+static void wsClose(Socket &so){ if(so.ctx){ if(so.freeCtx) so.freeCtx(so.ctx); else free(so.ctx); } so.ctx=nullptr; }
+void socketTests(){
+  printf("-- websocket: the token comes first\n");
+  boot(); ctl("speed","8"); ctl("trim","0"); now=300000; heartbeat=0; controllerDriving=false;
+  { httpd_req_t r{}; r.method=HTTP_GET; CHECK(ws_handler(&r)==ESP_OK && !r.sess_ctx); } // a handshake call, if a server makes one: nothing
+  Socket bad; CHECK(wsOpen(bad,"ffffffffffffffffffffffffffffffff")==ESP_FAIL && !bad.ctx);
+  Socket shortTok; CHECK(wsOpen(shortTok,"0123456789abcdef0123456789abcde")==ESP_FAIL && !shortTok.ctx);
+  Socket longTok; CHECK(wsOpen(longTok,"0123456789abcdef0123456789abcdef0")==ESP_FAIL && !longTok.ctx);
+  Socket empty; CHECK(wsOpen(empty,"")==ESP_FAIL && !empty.ctx);
+  Socket early; CHECK(wsSend(early,"car 1")==ESP_FAIL && !early.ctx && carcommand==5 && !motorsRunning); // no command before the token
+  Socket bin; CHECK(wsSend(bin,std::string("token ")+token,HTTPD_WS_TYPE_BINARY)==ESP_OK && !bin.ctx);  // binary: ignored
+  Socket a, b; CHECK(wsOpen(a)==ESP_OK && a.ctx && a.freeCtx && wsOpen(b)==ESP_OK && b.ctx && b.ctx!=a.ctx);
+  printf("-- websocket: drive commands\n");
+  int sp=speed;
+  CHECK(wsSend(a,"car 1")==ESP_OK && carcommand==1 && L()==sp && R()==sp && heartbeat==now && pageDriver==a.ctx);
+  CHECK(wsSend(a,"car 3")==ESP_OK && carcommand==3 && L()==(int)(.33*sp));
+  CHECK(wsSend(a,"car 5")==ESP_OK && carcommand==5 && !motorsRunning);
+  CHECK(wsSend(a,"car 1",HTTPD_WS_TYPE_BINARY)==ESP_OK && carcommand==5); // binary: ignored
+  CHECK(wsSend(a,"speed 2")==ESP_OK && carcommand==5 && speed==sp);      // not a drive command: ignored
+  CHECK(wsSend(a,"car 1"+std::string(50,' '))==ESP_FAIL && carcommand==5); // too long: closes it
+  controllerDrive(true,false,false,false); CHECK(controllerDriving);
+  CHECK(wsSend(a,"car 2")==ESP_OK && carcommand==2 && !controllerDriving); // the page takes over, as over HTTP
+  printf("-- websocket: closing the page that drives stops\n");
+  wsSend(b,"car 1"); CHECK(pageDriver==b.ctx && motorsRunning);
+  wsClose(a); CHECK(carcommand==1 && motorsRunning);                       // not the one driving
+  wsClose(b); CHECK(carcommand==5 && !motorsRunning && pageDriver==nullptr);
+  printf("-- websocket: not when something else drives now\n");
+  Socket c; wsOpen(c); wsSend(c,"car 1"); ctl("car","1"); CHECK(pageDriver==nullptr);
+  wsClose(c); CHECK(carcommand==1 && motorsRunning);                       // HTTP drove last
+  ctl("car","5");
+  Socket d; wsOpen(d); wsSend(d,"car 1"); controllerDrive(false,true,false,false); CHECK(controllerDriving);
+  wsClose(d); CHECK(carcommand==2 && motorsRunning);                       // a controller drives
+  controllerDrive(false,false,false,false);
+  Socket e; wsOpen(e); wsSend(e,"car 1"); wsSend(e,"car 5"); wsClose(e); CHECK(carcommand==5 && !motorsRunning); // already stopped
+  printf("-- websocket: the failsafe still applies\n");
+  Socket f; wsOpen(f); wsSend(f,"car 1"); now+=5000; checkFailsafe(); CHECK(carcommand==5 && !motorsRunning);
+  wsClose(f); now=0;
 }

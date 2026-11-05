@@ -37,6 +37,7 @@ Updates since 2.3
 - Status section on the web page: chip temperature, CPU load, memory, Wi-Fi signal, video rate, the restart reason
   and failsafe stops, live with graphs. sampleStats() measures them once a second.
 - The controllers' Bluetooth signal, on the page with the stats.
+- The page drives over a WebSocket (/ws): commands in order, and a stop as soon as the driving page closes.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
