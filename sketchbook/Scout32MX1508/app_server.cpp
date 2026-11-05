@@ -916,6 +916,9 @@ static esp_err_t file_handler(httpd_req_t *req){
 void startCameraServer()
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+    // Browsers keep connections open, and phones can leave them hanging. Once all 7 are taken, close the one
+    // unused for longest instead of refusing new ones, which would lock the page out.
+    config.lru_purge_enable = true;
 
     // New access token. Wi-Fi is up by now, so esp_fill_random() gives true random numbers.
     uint8_t bytes[16];
