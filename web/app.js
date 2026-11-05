@@ -83,7 +83,7 @@ var tiles = [
    warn: function(st){ return st.rssi < -75; }},
   {title: 'Bluetooth signal', value: function(st){ return bestController(st) ? bestController(st).rssi : undefined; },
    text: function(st){ return [signal(bestController(st).rssi), bestController(st).name]; },
-   warn: function(st){ return false; }}, //Still drove fine at -42 dB, the furthest tried, so no limit known
+   warn: function(st){ return false; }}, //Drove fine at -42 dB, lost just past -44 dB: no useful warning point
   {title: 'Video', value: function(st){ return st.camera ? st.fps : undefined; },
    text: function(st){ return [st.fps.toFixed(1) + ' fps', kb(st.video) + '/s']; },
    warn: function(st){ return false; }}
