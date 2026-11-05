@@ -377,6 +377,12 @@ Building the firmware doesn't run the script, so a forgotten run silently flashe
 Every file in `web/` is served at `/<name>`, and `%TOKEN%` in `index.html` is replaced with the
 access token.
 
+## Tests
+
+`tests/` has tests that run on a computer, without the rover: `tests/host/run.sh` for the firmware's web
+server, and `node tests/web/run.mjs` for the web page. See [tests/README.md](tests/README.md). GitHub runs them
+and builds the firmware on every push.
+
 ## ESP32-WROVER boards
 
 The sketch includes an alternative camera pin block for ESP32-WROVER boards. To use it:

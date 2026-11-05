@@ -1,0 +1,375 @@
+// Page tests: loads web/ in headless Chrome against a mock Scout, and checks what the page shows and sends.
+// Needs Node.js 22 or later and Chrome or Chromium (set CHROME to its path if it isn't found):
+//   node tests/web/run.mjs            all the tests
+//   node tests/web/run.mjs wifi ota   only those
+// Each check that fails prints FAIL, and the last line counts them. Exits with 1 if any failed.
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {spawn, execFileSync} from 'node:child_process';
+
+const WEB = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'web');
+const PORT = 18080, CDP_PORT = 9333;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// --- Mock Scout: serves web/ like the firmware, keeps settings, and logs the requests ---
+
+const scout = {
+  token: '', badPage: false, state: {}, log: [], btRunning: true, pairUntil: 0, pagePass: '',
+  reset(state) {
+    this.token = crypto.randomBytes(16).toString('hex');
+    this.badPage = false; this.btRunning = true; this.pairUntil = 0; this.log = [];
+    this.state = {camera: 1, framesize: 3, quality: 20, speed: 5, trim: -100, rotation: 270, flash: 50,
+                  wifi: 'ap', ssid: '', apName: 'Scout32', hostname: 'Scout32', appassSet: 0, pagepassSet: 0, ...state};
+  },
+  reboot() { this.token = crypto.randomBytes(16).toString('hex'); }, // A new token, like a restart
+  requests(re) { return this.log.filter(l => re.test(l)); },
+  cars() { return this.requests(/var=car/).map(l => +l.match(/val=(\d+)/)[1]); },
+};
+
+function respond(req, res, body) {
+  const u = new URL(req.url, 'http://x');
+  const tokenOk = u.searchParams.get('token') === scout.token;
+  const query = u.search.replace(/[?&]token=\w*/, '').replace(/^&/, '?');
+  scout.log.push(`${Date.now()} ${req.method} ${u.pathname}${query}${body ? ' ' + body : ''}`);
+  const send = (code, text = '') => { res.statusCode = code; res.end(text); };
+  const st = scout.state;
+
+  if (u.pathname === '/') {
+    return send(200, fs.readFileSync(path.join(WEB, 'index.html'), 'utf8').replace('%TOKEN%', scout.badPage ? '0'.repeat(32) : scout.token));
+  }
+  if (['/status', '/control', '/settings', '/update'].includes(u.pathname) && !tokenOk) {
+    return send(403, 'Missing or old token, reload the page');
+  }
+  if (u.pathname === '/status') {
+    if (scout.pairUntil && Date.now() > scout.pairUntil) { st.controllers = [{name: '8BitDo Zero 2 gamepad', rssi: 0}]; scout.pairUntil = 0; }
+    const out = {...st};
+    if (st.controllers) out.pairing = scout.pairUntil ? Math.ceil((scout.pairUntil - Date.now()) / 1000) : 0;
+    if (!st.camera) { delete out.framesize; delete out.quality; }
+    res.setHeader('Content-Type', 'application/json');
+    return send(200, JSON.stringify(out));
+  }
+  if (u.pathname === '/control') {
+    const v = u.searchParams.get('var'), val = +u.searchParams.get('val');
+    if (v === 'controller') {
+      if (!st.controllers || !scout.btRunning) return send(500);
+      if (val) scout.pairUntil = Date.now() + 2500; // A controller connects 2.5 s later
+      else { st.controllers = []; scout.pairUntil = 0; }
+      return send(200);
+    }
+    if (v !== 'car') st[v] = val;
+    return send(200);
+  }
+  if (u.pathname === '/settings' && req.method === 'POST') {
+    const f = new URLSearchParams(body);
+    if (f.get('ssid') === 'toolong') return send(400, "The network name can't be longer than 32 bytes");
+    if (f.has('pagepass') && !f.has('ssid') && !f.has('appass')) { st.pagepassSet = f.get('pagepass') ? 1 : 0; return send(200, 'Saved'); }
+    return send(200, 'Saved, restarting');
+  }
+  if (u.pathname === '/update' && req.method === 'POST') {
+    if (req.headers['x-ota-password'] !== 'right') return send(401, 'Wrong update password');
+    return send(200, 'Updated, restarting');
+  }
+  const file = path.join(WEB, u.pathname);
+  if (/^\/[\w.]+$/.test(u.pathname) && fs.existsSync(file)) return send(200, fs.readFileSync(file));
+  send(404);
+}
+
+const server = http.createServer((req, res) => {
+  let body = '';
+  req.setEncoding('latin1');
+  req.on('data', d => { body += d; });
+  req.on('end', () => respond(req, res, body.length > 200 ? `(${body.length} bytes)` : body));
+});
+
+// --- Chrome, driven over the DevTools protocol ---
+
+function findChrome() {
+  if (process.env.CHROME) return process.env.CHROME;
+  for (const name of ['google-chrome-stable', 'google-chrome', 'chromium', 'chromium-browser']) {
+    try { return execFileSync('which', [name], {encoding: 'utf8'}).trim(); } catch { /* not this one */ }
+  }
+  throw new Error('Chrome not found: set CHROME to its path');
+}
+
+let chrome, ws, nextId = 0, exceptions = [];
+const pending = new Map();
+
+async function startChrome() {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-web-tests-'));
+  chrome = spawn(findChrome(), ['--headless=new', `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${profile}`,
+                                '--window-size=500,1500', '--no-first-run',
+                                // GitHub's Ubuntu runners don't allow Chrome's sandbox. Only there, on a throwaway machine.
+                                ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank'], {stdio: 'ignore'});
+  chrome.on('exit', () => fs.rmSync(profile, {recursive: true, force: true}));
+  let targets;
+  for (let i = 0; i < 50 && !targets; i++) {
+    try { targets = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json(); } catch { await sleep(200); }
+  }
+  ws = new WebSocket(targets.find(t => t.type === 'page').webSocketDebuggerUrl);
+  await new Promise(r => { ws.onopen = r; });
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); }
+    if (m.method === 'Runtime.exceptionThrown') exceptions.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+  };
+  await cdp('Runtime.enable');
+  await cdp('Page.enable');
+}
+
+function cdp(method, params = {}) {
+  return new Promise(r => { const id = ++nextId; pending.set(id, r); ws.send(JSON.stringify({id, method, params})); });
+}
+
+// Evaluates JavaScript in the page and returns its value
+async function E(expr) {
+  const r = await cdp('Runtime.evaluate', {expression: expr, returnByValue: true});
+  if (r.result.exceptionDetails) throw new Error(`${expr}: ${r.result.exceptionDetails.exception?.description}`);
+  return r.result.result.value;
+}
+
+const key = (type, k, code) => cdp('Input.dispatchKeyEvent', {type, key: k, code: k, windowsVirtualKeyCode: code});
+
+// Loads the page against a fresh mock Scout. Dialogs (confirm) answer window.answer, true by default.
+async function load(state = {}) {
+  scout.reset(state);
+  exceptions = [];
+  await cdp('Page.navigate', {url: `http://127.0.0.1:${PORT}/`});
+  await sleep(1200);
+  await E(`window.answer = true; window.asked = []; window.confirm = q => { asked.push(q); return window.answer; }`);
+}
+
+// --- Checks ---
+
+let checks = 0, fails = 0;
+function check(name, ok, got) {
+  checks++;
+  if (ok) return;
+  fails++;
+  console.log(`FAIL ${name}${got !== undefined ? ': got ' + JSON.stringify(got) : ''}`);
+}
+const noExceptions = () => check('no uncaught exceptions', exceptions.length === 0, exceptions);
+
+const tests = {
+  async settings() {
+    await load();
+    const ui = await E(`({speed: speed.value, trim: trim.value, flash: flash.value, quality: quality.value, framesize: framesize.value,
+                          rotated: stream.style.transform})`);
+    check('sliders show the saved settings', ui.speed === '5' && ui.trim === '-100' && ui.flash === '50' && ui.quality === '20' &&
+          ui.framesize === '3', ui);
+    check('the saved rotation is applied', ui.rotated === 'rotate(270deg)', ui.rotated);
+    check('the video starts', (await E(`stream.src`)).includes(':81/stream?token=' + scout.token));
+    await E(`speed.value = 2; speed.dispatchEvent(new Event('change'))`);
+    await E(`rotate.click()`);
+    await sleep(300);
+    check('a slider change is sent', scout.requests(/var=speed&val=2$/).length === 1, scout.log);
+    check('rotating sends the new rotation', scout.state.rotation === 0 && (await E(`stream.style.transform`)) === 'rotate(0deg)');
+    noExceptions();
+  },
+
+  async noCamera() {
+    await load({camera: 0});
+    const ui = await E(`({video: stream.style.display, msg: getComputedStyle(nocam).display, q: quality.disabled, f: framesize.disabled, src: stream.src})`);
+    check('without a camera, a message replaces the video', ui.video === 'none' && ui.msg === 'flex' && !ui.src.includes('stream'), ui);
+    check('without a camera, the video sliders are disabled', ui.q && ui.f, ui);
+    noExceptions();
+  },
+
+  async driving() {
+    await load();
+    await sleep(1500);
+    check('loading the page sends no driving command', scout.cars().length === 0, scout.cars());
+    await key('keyDown', 'ArrowUp', 38);
+    await sleep(2500);
+    await key('keyUp', 'ArrowUp', 38);
+    await sleep(1500);
+    check('holding up resends forward every second, release stops once', JSON.stringify(scout.cars()) === '[1,1,1,5]', scout.cars());
+    const times = scout.requests(/var=car&val=1/).map(l => +l.split(' ')[0]);
+    const gaps = times.slice(1).map((t, i) => t - times[i]);
+    check('the resends are a second apart', gaps.length === 2 && gaps.every(g => g > 800 && g < 1300), gaps);
+
+    scout.log = [];
+    await E(`window.dispatchEvent(new Event('blur'))`);
+    await sleep(300);
+    check('losing focus while stopped sends nothing', scout.cars().length === 0, scout.cars());
+    await key('keyDown', 'ArrowLeft', 37);
+    await sleep(300);
+    await E(`window.dispatchEvent(new Event('blur'))`);
+    await sleep(300);
+    check('losing focus while driving stops', JSON.stringify(scout.cars()) === '[3,5]', scout.cars());
+
+    scout.log = [];
+    await E(`wifibox.open = true; ssid.focus()`);
+    await key('keyDown', 'ArrowUp', 38);
+    await sleep(400);
+    await key('keyUp', 'ArrowUp', 38);
+    check('arrows in a text field don\'t drive', scout.cars().length === 0, scout.cars());
+    noExceptions();
+  },
+
+  async token() {
+    await load();
+    scout.reboot();
+    await key('keyDown', 'ArrowUp', 38);
+    await sleep(2000);
+    await key('keyUp', 'ArrowUp', 38);
+    await sleep(500);
+    check('after a restart, the page reloads to get the new token', scout.requests(/GET \/$/).length === 2, scout.requests(/GET \/$/));
+    scout.log = [];
+    await key('keyDown', 'ArrowUp', 38);
+    await sleep(300);
+    await key('keyUp', 'ArrowUp', 38);
+    await sleep(300);
+    check('and drives with it', (await E(`token`)) === scout.token && JSON.stringify(scout.cars()) === '[1,5]', scout.cars());
+
+    scout.badPage = true;
+    await cdp('Page.navigate', {url: `http://127.0.0.1:${PORT}/`});
+    await sleep(1000);
+    scout.log = [];
+    for (let i = 0; i < 3; i++) { await key('keyDown', 'ArrowUp', 38); await sleep(300); await key('keyUp', 'ArrowUp', 38); await sleep(300); }
+    await sleep(2000);
+    check('a page that never had a valid token doesn\'t keep reloading', scout.requests(/GET \/$/).length === 0, scout.requests(/GET \/$/));
+  },
+
+  async wifi() {
+    await load();
+    await E(`wifibox.open = true`);
+    check('the state says the Scout runs its own network', (await E(`wifistate.textContent`)) === 'Running its own network Scout32 (open).');
+    await E(`ssid.value = 'Home Net&=+ é'; pass.value = 'p@ss w+rd&x=1%'; joinNetwork()`);
+    await sleep(500);
+    check('joining asks first', (await E(`asked.pop()`)) === 'Join Home Net&=+ é at startup?\n\nThe Scout will restart.');
+    const post = scout.requests(/POST \/settings/).pop() || '';
+    check('joining sends the name and password, encoded', post.endsWith('ssid=Home%20Net%26%3D%2B%20%C3%A9&pass=p%40ss%20w%2Brd%26x%3D1%25'), post);
+    check('and says it restarts', (await E(`wifimsg.textContent`)).startsWith('Saved. The Scout is restarting and joining Home Net&=+ é.'));
+    await E(`ssid.value = ''; joinNetwork()`);
+    check('joining without a name asks for one', (await E(`wifimsg.textContent`)) === 'Enter the network name.');
+    await E(`ssid.value = 'toolong'; joinNetwork()`);
+    await sleep(500);
+    check('the Scout\'s error message is shown', (await E(`wifimsg.textContent`)) === "The network name can't be longer than 32 bytes");
+    await E(`appass.value = 'short'; setApPassword()`);
+    check('a short password is refused on the page', (await E(`wifimsg.textContent`)) === 'The password needs at least 8 characters.');
+    const posts = scout.requests(/POST \/settings/).length;
+    await E(`window.answer = false; forgetNetwork()`);
+    await sleep(300);
+    check('cancelling sends nothing', scout.requests(/POST \/settings/).length === posts);
+    await E(`window.answer = true; forgetNetwork()`);
+    await sleep(500);
+    check('forgetting sends an empty name', (scout.requests(/POST \/settings/).pop() || '').endsWith(' ssid='));
+    await load({wifi: 'fallback', ssid: 'Maison "Wi-Fi" <b>'});
+    check('the fallback state names the network', (await E(`wifistate.textContent`)) === "Couldn't join Maison \"Wi-Fi\" <b>, running its own network Scout32 (open).");
+    check('the network field is filled in', (await E(`ssid.value`)) === 'Maison "Wi-Fi" <b>');
+    noExceptions();
+  },
+
+  async pagePassword() {
+    await load();
+    await E(`pagepassbox.open = true`);
+    check('the state says there is no password', (await E(`pagepassstate.textContent`)) === "The page doesn't ask for a password.");
+    await E(`pagepass.value = 'short'; setPagePassword()`);
+    check('a short password is refused', (await E(`pagepassmsg.textContent`)) === 'The password needs at least 8 characters.');
+    await E(`pagepass.value = 'longenough'; setPagePassword()`);
+    await sleep(500);
+    check('setting it sends it', (scout.requests(/POST \/settings/).pop() || '').endsWith(' pagepass=longenough'));
+    check('and updates the state', (await E(`pagepassstate.textContent`)) === 'The page asks for a password.');
+    noExceptions();
+  },
+
+  async ota() {
+    await load();
+    await E(`fwbox.open = true; updateFirmware()`);
+    check('updating without a file asks for one', (await E(`fwmsg.textContent`)) === 'Choose the firmware file.');
+    const bin = path.join(os.tmpdir(), `scout-web-tests-${process.pid}.bin`);
+    fs.writeFileSync(bin, Buffer.alloc(300000, 0xE9));
+    const doc = await cdp('DOM.getDocument');
+    const input = await cdp('DOM.querySelector', {nodeId: doc.result.root.nodeId, selector: '#fwfile'});
+    await cdp('DOM.setFileInputFiles', {nodeId: input.result.nodeId, files: [bin]});
+    await E(`fwpass.value = 'wrong'; updateFirmware()`);
+    await sleep(800);
+    check('a wrong password shows the Scout\'s message', (await E(`fwmsg.textContent`)) === 'Wrong update password');
+    await E(`fwpass.value = 'right'; updateFirmware()`);
+    await sleep(800);
+    check('the whole file is sent', (scout.requests(/POST \/update/).pop() || '').endsWith('(300000 bytes)'));
+    check('success says it restarts', (await E(`fwmsg.textContent`)).startsWith('Updated. The Scout is restarting'));
+    fs.rmSync(bin);
+    noExceptions();
+  },
+
+  async controllers() {
+    await load();
+    check('without controllers in the firmware, the section is hidden', await E(`controllerbox.hidden`));
+    await load({controllers: [{name: 'Pad <b>"1"</b>', rssi: -12}, {name: 'Near', rssi: 0}, {name: 'Unmeasured'}]});
+    check('the connected controllers are listed with their signal', (await E(`controllerstate.textContent`)) ===
+          'Connected: Pad <b>"1"</b> (signal -12 dB), Near (signal good), Unmeasured.');
+    await load({controllers: []});
+    await E(`controllerbox.open = true; pairController()`);
+    await sleep(1000); // The page asks for the state after half a second
+    const pairing = await E(`[controllermsg.textContent, controllerstate.textContent]`);
+    check('pairing shows it\'s pairing', pairing[0] === 'Pairing.' && pairing[1].includes('Pairing, '), pairing);
+    await sleep(4000); // It asks every 2 seconds
+    check('once one connects, it shows', (await E(`controllerstate.textContent`)) === 'Connected: 8BitDo Zero 2 gamepad (signal good).');
+    const polls = scout.requests(/GET \/status/).length;
+    await sleep(2500);
+    check('and the page stops asking', scout.requests(/GET \/status/).length === polls);
+    await E(`window.answer = false; forgetControllers()`);
+    await sleep(300);
+    check('forgetting asks first', (await E(`asked.pop()`)).startsWith('Forget all the paired controllers?') && scout.state.controllers.length === 1);
+    await E(`window.answer = true; forgetControllers()`);
+    await sleep(800);
+    check('forgetting removes them', (await E(`controllerstate.textContent`)) === 'No controller connected.');
+    scout.btRunning = false;
+    await E(`pairController()`);
+    await sleep(500);
+    check('without Bluetooth, pairing says so', (await E(`controllermsg.textContent`)) === "Bluetooth isn't running on the Scout.");
+    noExceptions();
+  },
+
+  async status() {
+    await load({controllers: [{name: '8BitDo Zero 2 gamepad', rssi: -42}], uptime: 3723, reset: 'power on', heap: 51200, heapMin: 40960,
+                heapBlock: 30720, psram: 4000000, rssi: -67, channel: 6, temp: 61.5, tempMax: 63, cpu: [12, 3], fps: 0, video: 0,
+                driving: 'stopped', stops: 2});
+    await sleep(1500);
+    check('the status isn\'t polled while closed', scout.requests(/GET \/status/).length === 1, scout.requests(/GET \/status/).length);
+    await E(`healthbox.open = true`);
+    await sleep(3100);
+    const polls = scout.requests(/GET \/status/).length - 1;
+    check('open, it\'s polled every second', polls >= 3 && polls <= 5, polls);
+    const tiles = await E(`[...document.getElementById('tiles').children].map(t => t.hidden ? null :
+                            [...t.children].slice(0, 3).map(c => c.textContent).join(' | ') + (t.className.includes('warn') ? ' [warn]' : ''))`);
+    check('the tiles show the stats', JSON.stringify(tiles) === JSON.stringify([
+      'Chip temperature | 61.5 °C | peak 63.0 °C, rough', 'CPU load | 12 % / 3 % | core 0 / core 1',
+      'Free memory | 50 KB | lowest 40 KB, block 30 KB', 'Wi-Fi signal | -67 dBm | fair, channel 6',
+      'Bluetooth signal | -42 dB | 8BitDo Zero 2 gamepad', 'Video | 0.0 fps | 0 KB/s']), tiles);
+    check('the text lines show the rest', (await E(`health.textContent`)) ===
+          'Running for 1 h 2 min, started by: power on.\nPSRAM: 3906 KB free.\nStopped, failsafe stops since boot: 2.');
+    Object.assign(scout.state, {temp: 85, heapMin: 10000, rssi: -80});
+    await sleep(1200);
+    const warned = await E(`[...document.getElementById('tiles').children].filter(t => t.className.includes('warn')).map(t => t.firstChild.textContent)`);
+    check('hot, low on memory or weak Wi-Fi turns red', JSON.stringify(warned) === '["Chip temperature","Free memory","Wi-Fi signal"]', warned);
+    await E(`healthbox.open = false`);
+    await sleep(300);
+    const closed = scout.requests(/GET \/status/).length;
+    await sleep(2200);
+    check('closing stops the polling', scout.requests(/GET \/status/).length === closed);
+    noExceptions();
+  },
+};
+
+const only = process.argv.slice(2);
+for (const name of only) if (!tests[name]) { console.log(`No test named ${name}. Tests: ${Object.keys(tests).join(', ')}`); process.exit(2); }
+await new Promise(r => server.listen(PORT, '127.0.0.1', r));
+await startChrome();
+try {
+  for (const [name, test] of Object.entries(tests)) {
+    if (only.length && !only.includes(name)) continue;
+    console.log(`-- ${name}`);
+    await test();
+  }
+} finally {
+  ws.close();
+  chrome.kill();
+  server.close();
+}
+console.log(`${checks - fails}/${checks} checks passed`);
+process.exit(fails ? 1 : 0);
