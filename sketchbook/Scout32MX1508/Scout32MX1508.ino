@@ -38,6 +38,7 @@ Updates since 2.3
   and failsafe stops, live with graphs. sampleStats() measures them once a second.
 - The controllers' Bluetooth signal, on the page with the stats.
 - The page drives over a WebSocket (/ws): commands in order, and a stop as soon as the driving page closes.
+- The CPU runs at 80 MHz instead of 240, to save power.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
@@ -205,6 +206,9 @@ void startWiFi()
 
 void setup() 
 {
+  // 80 MHz, the lowest the Wi-Fi works at, saves power: the CPU is mostly idle (a few % load). It replaces the
+  // board's "CPU Frequency" option. The bus stays at 80 MHz, so the motor PWM and the camera clock don't change.
+  setCpuFrequencyMhz(80);
   WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0); // Prevent brownouts by silencing them. You probably want to keep this.
   
   Serial.begin(115200);

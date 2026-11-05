@@ -131,6 +131,8 @@ control of your rover.
 
 You need the **esp32 by Espressif Systems** board package, **version 3.x**. Version 1.0.6/2.x will
 not compile this. Select the **AI Thinker ESP32-CAM** board.
+The firmware sets the CPU to 80 MHz itself, to save power (with the page open, the board drew about 78 mA instead of
+95 mA at 240 MHz), so the board's CPU frequency option has no effect.
 
 ### Put the ESP32-CAM in flash mode
 
