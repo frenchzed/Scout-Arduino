@@ -706,10 +706,12 @@ static esp_err_t settings_handler(httpd_req_t *req)
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "No settings, or too long");
     }
     size_t got = 0;
+    int timeouts = 0; // Give up on a stalled upload, which would block every other request
     while (got < req->content_len) {
         int r = httpd_req_recv(req, body + got, req->content_len - got);
-        if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        if (r == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts <= 3) continue;
         if (r <= 0) return ESP_FAIL;
+        timeouts = 0;
         got += r;
     }
     body[got] = 0;
