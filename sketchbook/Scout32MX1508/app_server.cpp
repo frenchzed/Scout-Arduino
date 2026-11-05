@@ -381,12 +381,14 @@ static void car(int val)
 // Bluetooth controllers drive with the same commands as the page, from their D-pad or left stick (gamepad.cpp).
 // Up or down drives, left or right turns while driving, or pivots on its own. Opposite directions cancel out.
 // While a controller holds a direction, the failsafe leaves it alone: the controller stops the Scout when it lets go
-// or disconnects. A command from the page takes over.
+// or disconnects. A command from the page takes over. Ignored during a firmware update.
 bool controllerDriving = false;
+static bool updating = false; // A firmware update is being written, under motorLock
 
 void controllerDrive(bool up, bool down, bool left, bool right)
 {
     std::lock_guard<std::mutex> lock(motorLock);
+    if (updating) return;
     bool moving = up != down, turning = left != right;
     if (!moving && !turning) {
         if (controllerDriving) car(5); // Leave the page's command alone
@@ -610,6 +612,8 @@ static esp_err_t update_handler(httpd_req_t *req)
     {
         std::lock_guard<std::mutex> lock(motorLock);
         car(5); // Commands wait until the update is over: this server handles one request at a time
+        controllerDriving = false;
+        updating = true; // And controllers are ignored
     }
     Serial.printf("Updating the firmware, %u bytes\n", (unsigned)req->content_len);
 
@@ -632,6 +636,10 @@ static esp_err_t update_handler(httpd_req_t *req)
     if (error) {
         Serial.printf("Firmware update failed: %s\n", error);
         Update.abort();
+        {
+            std::lock_guard<std::mutex> lock(motorLock);
+            updating = false;
+        }
         if (!connected) return ESP_FAIL;
         httpd_resp_set_status(req, "500 Internal Server Error");
         return httpd_resp_send(req, error, HTTPD_RESP_USE_STRLEN);
