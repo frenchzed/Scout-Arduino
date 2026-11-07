@@ -39,6 +39,7 @@ Updates since 2.3
 - The controllers' Bluetooth signal, on the page with the stats.
 - The page drives over a WebSocket (/ws): commands in order, and a stop as soon as the driving page closes.
 - The CPU runs at 80 MHz instead of 240, to save power.
+- Leftovers removed: CORS headers (the page is served by the Scout itself), stale comments and debug prints.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
@@ -201,7 +202,7 @@ void startWiFi()
   Serial.print("Camera Ready! Use 'http://");
   Serial.print(WiFi.softAPIP());
   Serial.println("' to connect");
-  esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20); //Possible Fix for Interference??
+  esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20); // A 20 MHz channel overlaps fewer neighbouring networks than 40 MHz
 }
 
 void setup() 
@@ -216,7 +217,7 @@ void setup()
   Serial.println();
 
 
-// Camera Configuration - Again, don't touch.
+// Camera configuration, for the AI Thinker ESP32-CAM pins above
   camera_config_t config = {};
   config.ledc_channel = LEDC_CHANNEL_0;
   config.ledc_timer = LEDC_TIMER_0;
@@ -301,6 +302,4 @@ void loop() {
   checkFailsafe(); // Stop the motors if the web page stopped sending commands
   sampleStats(); // Live stats for the web page's Status section
   delay(500);
-  // Uncomment below for WiFi Signal Strength via Serial
-  // Serial.printf("RSSi: %ld dBm\n",WiFi.RSSI()); 
 }

@@ -5,7 +5,7 @@ extern const int MotorLeftReverse; // LR GPIO Pin
 extern const int MotorRightReverse; // RR GPIO Pin
 extern const int LEDPIN; // LED GPIO Pin
 
-// Define PWM Values - You shouldn't need to touch this.
+// Motor PWM duty, out of 65536: speed is the page's speed setting (0-8) times endpoint, so 8 is about 98 %.
 int endpoint = 8000;
 int speed = 8 * endpoint;
 int trim = 0;
@@ -270,19 +270,16 @@ static int applySetting(const char *variable, int &val)
 
     if(!strcmp(variable, "framesize")) 
     {
-        Serial.println("framesize");
         val = constrain(val, 0, FrameSizeCount - 1);
         if(!s) res = -1; // No camera
         else if(s->pixformat == PIXFORMAT_JPEG) res = s->set_framesize(s, FrameSizes[val]);
     }
     else if(!strcmp(variable, "quality")) 
     {
-      Serial.println("quality");
       if      (val > 63) val = 63;   // Same range as the web UI slider. Lower is better quality but larger frames.
       else if (val < 10) val = 10;
       res = s ? s->set_quality(s, val) : -1; // -1: no camera
     }
-    //Remote Control
     else if(!strcmp(variable, "flash")) 
     {
       if      (val > 255) val = 255; // 8-bit LED PWM. ledcWrite() takes a uint32_t, so negative values would mean full on.
@@ -311,7 +308,7 @@ static int applySetting(const char *variable, int &val)
     }
     else 
     { 
-      Serial.println("variable");
+      Serial.printf("Unknown setting %s\n", variable);
       res = -1; 
     }
     return res;
@@ -528,7 +525,6 @@ static esp_err_t cmd_handler(httpd_req_t *req)
     if(res){ return httpd_resp_send_500(req); }
     if (!isCar) saveSetting(variable, val); // Outside the lock, as writing to flash can take a while
 
-    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
     return httpd_resp_send(req, NULL, 0);
 }
 
@@ -923,7 +919,6 @@ static esp_err_t status_handler(httpd_req_t *req){
     *p++ = '}';
     *p++ = 0;
     httpd_resp_set_type(req, "application/json");
-    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
     return httpd_resp_send(req, json_response, strlen(json_response));
 }
 
