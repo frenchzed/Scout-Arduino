@@ -98,11 +98,15 @@ static bool checkToken(httpd_req_t *req){
 int64_t cameraWake(); // Scout32MX1508.ino: the camera sleeps while unused, call these around any use
 void cameraDone();
 
-// A frame taken since the camera woke up: frames from before it slept can still be waiting in its buffers.
-static camera_fb_t *freshFrame(int64_t since){
-    for (int i = 0; i < 4; i++) {
+// A good frame since the camera woke up. Skips frames from before it slept, which can still be waiting in its buffers,
+// and frames started less than WakeSettleUs after it woke, while the sensor readjusts its exposure and colours: measured
+// at QVGA, they go from dark and blue to bright and pink, and are steady after about 450 ms. The sensor sends a frame
+// every 16 ms or more, so 100 tries cover it.
+static const int64_t WakeSettleUs = 500000;
+static camera_fb_t *freshFrame(int64_t woke){
+    for (int i = 0; i < 100; i++) {
         camera_fb_t *fb = esp_camera_fb_get();
-        if (!fb || (int64_t)fb->timestamp.tv_sec * 1000000 + fb->timestamp.tv_usec >= since) return fb;
+        if (!fb || (int64_t)fb->timestamp.tv_sec * 1000000 + fb->timestamp.tv_usec >= woke + WakeSettleUs) return fb;
         esp_camera_fb_return(fb);
     }
     return esp_camera_fb_get();

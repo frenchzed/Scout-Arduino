@@ -31,8 +31,12 @@ static int sfs(sensor_t*s,framesize_t f){s->status.framesize=f;return 0;}
 static int sq(sensor_t*s,int q){s->status.quality=q;return 0;}
 sensor_t cam; bool haveCam=true;
 sensor_t *esp_camera_sensor_get(){return haveCam?&cam:NULL;}
-camera_fb_t *esp_camera_fb_get(){return NULL;} void esp_camera_fb_return(camera_fb_t*){}
-int camWakes=0, camDones=0; int64_t cameraWake(){camWakes++; return 0;} void cameraDone(){camDones++;}
+// Frames the camera gives, by start time in µs (none by default), and when it last woke up
+std::vector<int64_t> frameStarts; size_t framesTaken=0; int64_t wokeAt=0; camera_fb_t stubFb; uint8_t stubJpeg[4];
+camera_fb_t *esp_camera_fb_get(){ if(framesTaken>=frameStarts.size()) return NULL; int64_t t=frameStarts[framesTaken++];
+  stubFb={stubJpeg,sizeof(stubJpeg),PIXFORMAT_JPEG,{(time_t)(t/1000000),(suseconds_t)(t%1000000)}}; return &stubFb; }
+void esp_camera_fb_return(camera_fb_t*){}
+int camWakes=0, camDones=0; int64_t cameraWake(){camWakes++; return wokeAt;} void cameraDone(){camDones++;}
 #include "idf_query.inc"
 size_t httpd_req_get_url_query_len(httpd_req_t*r){return r->query.size();}
 esp_err_t httpd_req_get_url_query_str(httpd_req_t*r,char*b,size_t n){ if(r->query.empty()) return ESP_ERR_NOT_FOUND; snprintf(b,n,"%s",r->query.c_str()); return r->query.size()>=n?ESP_ERR_HTTPD_RESULT_TRUNC:ESP_OK;}
@@ -103,6 +107,13 @@ int main(){
   CHECK(camWakes==camDones && camWakes>0); // The camera woken for each camera setting, and let go
   { int w=camWakes; ctl("speed","4"); CHECK(camWakes==w); ctl("speed","3"); } // Not for the others
   { httpd_req_t r{}; r.query=std::string("token=")+token; capture_handler(&r); CHECK(r.code==500 && camWakes==camDones); } // No frame: let go too
+  { auto capture=[](int64_t woke, std::vector<int64_t> starts){ wokeAt=woke; frameStarts=starts; framesTaken=0;
+      httpd_req_t r{}; r.query=std::string("token=")+token; capture_handler(&r); int64_t t=stubFb.timestamp.tv_sec*1000000LL+stubFb.timestamp.tv_usec;
+      wokeAt=0; frameStarts.clear(); return r.code==200 ? t : -1; };
+    // Just woken: skips the frame from before the sleep, and those started in the first 500 ms
+    CHECK(capture(10000000,{9900000,10010000,10200000,10490000,10510000})==10510000 && framesTaken==5);
+    CHECK(capture(0,{20000000})==20000000); // Awake for long: the first frame
+    CHECK(capture(10000000,{9900000,10010000})==-1 && camWakes==camDones); } // No good frame: an error
   const char* rots[][2]={{"90","90"},{"450","90"},{"-90","270"},{"100","90"},{"360","0"},{"abc","0"},{"180","180"},{"2147483647","90"},{"-2147483648","180"}};
   for(auto&r:rots){ ctl("rotation",r[0]); CHECK(nvs["rotation"]==atoi(r[1]) && rotation==atoi(r[1])); if(rotation!=atoi(r[1])) printf("  rot %s -> %d\n",r[0],rotation);}
   ctl("rotation","180");
