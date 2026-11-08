@@ -290,6 +290,13 @@ const tests = {
     for (let i = 0; i < 3; i++) { await key('keyDown', 'ArrowUp', 38); await sleep(300); await key('keyUp', 'ArrowUp', 38); await sleep(300); }
     await sleep(2000);
     check('a page that never had a valid token doesn\'t keep reloading', scout.requests(/GET \/$/).length === 0, scout.requests(/GET \/$/));
+    scout.badPage = false;
+    await load();
+    scout.log = [];
+    scout.reboot();
+    await sleep(3000);
+    check('after a restart, an idle page reloads too, when the WebSocket is refused', scout.requests(/GET \/$/).length === 1 &&
+          (await E(`token`)) === scout.token, scout.requests(/GET \/$/));
   },
 
   async wifi() {
