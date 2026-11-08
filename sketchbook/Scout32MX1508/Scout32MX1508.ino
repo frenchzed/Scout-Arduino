@@ -42,6 +42,7 @@ Updates since 2.3
 - Leftovers removed: CORS headers (the page is served by the Scout itself), stale comments and debug prints.
 - Camera clock at 24 MHz instead of 20, whose harmonics fall on Wi-Fi channels and stalled the Wi-Fi.
 - Controllers: Bluetooth Classic only, and smaller task stacks, to leave memory for Wi-Fi with the camera on.
+- The page asks for the video at /stream on its own address, redirected to port 81, so a reverse proxy can serve it.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.

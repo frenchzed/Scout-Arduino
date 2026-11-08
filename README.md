@@ -222,6 +222,23 @@ rover closes or reloads, the rover stops straight away. Behind a reverse proxy, 
 WebSockets through (Traefik and nginx with `proxy_set_header Upgrade` do); if it can't, the page
 falls back to plain requests.
 
+The video comes from a second web server, on port 81, so it doesn't hold up the page. The page asks
+for it at `/stream` on its own address, and the rover redirects that to port 81. Behind a reverse
+proxy, send the path `/stream` to the rover's port 81, and everything else to port 80. With Traefik:
+
+```yaml
+http:
+  routers:
+    scout32-stream:
+      rule: Host(`scout32.example.com`) && Path(`/stream`)
+      service: scout32-stream
+  services:
+    scout32-stream:
+      loadBalancer:
+        servers:
+          - url: http://192.168.1.50:81
+```
+
 The video stream is also available on its own at `http://192.168.4.1:81/stream?token=...`, and a
 single still frame at `http://192.168.4.1/capture?token=...`. The rover prints the token on the
 serial port at boot (`Access token: ...`), and it changes on every boot. If the rover reboots while

@@ -972,6 +972,21 @@ static esp_err_t file_handler(httpd_req_t *req){
     return httpd_resp_send(req, (const char *)f->data, f->len);
 }
 
+// The page asks for the video at /stream on its own address, so a reverse proxy can send that path to port 81 and
+// the video comes through the proxy like the page. Without a proxy, the request lands here, on port 80: send the
+// browser to port 81 of the address it used. The stream server checks the token.
+static esp_err_t stream_redirect_handler(httpd_req_t *req){
+    char host[64], query[128] = "", location[220];
+    if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK) return httpd_resp_send_404(req);
+    char *port = strchr(host, ':');
+    if (port) *port = 0;
+    httpd_req_get_url_query_str(req, query, sizeof(query));
+    snprintf(location, sizeof(location), "http://%s:81/stream?%s", host, query);
+    httpd_resp_set_status(req, "307 Temporary Redirect");
+    httpd_resp_set_hdr(req, "Location", location);
+    return httpd_resp_send(req, NULL, 0);
+}
+
 // Finally, if all is well with the camera, encoding, and all else, here it is, the actual camera server.
 // If it works, use your new camera robot to grab a beer from the fridge using function Request.Fridge("beer","buschlite")
 void startCameraServer()
@@ -980,6 +995,7 @@ void startCameraServer()
     // Browsers keep connections open, and phones can leave them hanging. Once all 7 are taken, close the one
     // unused for longest instead of refusing new ones, which would lock the page out.
     config.lru_purge_enable = true;
+    config.max_uri_handlers = 9; // The 8 by default are all taken on port 80
 
     // New access token. Wi-Fi is up by now, so esp_fill_random() gives true random numbers.
     uint8_t bytes[16];
@@ -1051,6 +1067,13 @@ void startCameraServer()
         .handler   = stream_handler,
         .user_ctx  = NULL
     };
+
+    httpd_uri_t stream_redirect_uri = {
+        .uri       = "/stream",
+        .method    = HTTP_GET,
+        .handler   = stream_redirect_handler,
+        .user_ctx  = NULL
+    };
     
     Serial.printf("Starting web server on port: '%d'\n", config.server_port);
     config.uri_match_fn = httpd_uri_match_wildcard; // For file_uri's "/*"
@@ -1062,6 +1085,7 @@ void startCameraServer()
         httpd_register_uri_handler(camera_httpd, &settings_uri);
         httpd_register_uri_handler(camera_httpd, &update_uri);
         httpd_register_uri_handler(camera_httpd, &ws_uri);
+        httpd_register_uri_handler(camera_httpd, &stream_redirect_uri);
         httpd_register_uri_handler(camera_httpd, &file_uri);
     }
     config.uri_match_fn = NULL; // The stream server matches exactly

@@ -50,7 +50,8 @@ esp_err_t httpd_resp_set_status(httpd_req_t*r,const char*s){r->status=s;return E
 int httpd_req_recv(httpd_req_t*r,char*b,size_t n){ if(r->timeouts){r->timeouts--; return HTTPD_SOCK_ERR_TIMEOUT;} size_t k=std::min(n,(size_t)3); k=std::min(k,r->reqbody.size()-r->recvpos); if(!k) return 0; memcpy(b,r->reqbody.data()+r->recvpos,k); r->recvpos+=k; return k;}
 std::string hdrPw; bool hasHdr=false;
 std::string authHdr; bool hasAuth=false;
-esp_err_t httpd_req_get_hdr_value_str(httpd_req_t*,const char*f,char*b,size_t n){ if(!strcmp(f,"Authorization")){ if(!hasAuth) return ESP_ERR_NOT_FOUND; snprintf(b,n,"%s",authHdr.c_str()); return authHdr.size()>=n?ESP_ERR_HTTPD_RESULT_TRUNC:ESP_OK;} if(strcmp(f,"X-OTA-Password")||!hasHdr) return ESP_ERR_NOT_FOUND; snprintf(b,n,"%s",hdrPw.c_str()); return hdrPw.size()>=n?ESP_ERR_HTTPD_RESULT_TRUNC:ESP_OK;}
+std::string hostHdr;
+esp_err_t httpd_req_get_hdr_value_str(httpd_req_t*,const char*f,char*b,size_t n){ if(!strcmp(f,"Host")){ if(hostHdr.empty()) return ESP_ERR_NOT_FOUND; snprintf(b,n,"%s",hostHdr.c_str()); return hostHdr.size()>=n?ESP_ERR_HTTPD_RESULT_TRUNC:ESP_OK;} if(!strcmp(f,"Authorization")){ if(!hasAuth) return ESP_ERR_NOT_FOUND; snprintf(b,n,"%s",authHdr.c_str()); return authHdr.size()>=n?ESP_ERR_HTTPD_RESULT_TRUNC:ESP_OK;} if(strcmp(f,"X-OTA-Password")||!hasHdr) return ESP_ERR_NOT_FOUND; snprintf(b,n,"%s",hdrPw.c_str()); return hdrPw.size()>=n?ESP_ERR_HTTPD_RESULT_TRUNC:ESP_OK;}
 bool btUp=true; int pairCalls=0, forgetCalls=0; std::vector<std::string> ctlNames={"",""}; int pairLeft=0;
 bool pairController(){ if(!btUp) return false; pairCalls++; return true; }
 bool forgetControllers(){ if(!btUp) return false; forgetCalls++; return true; }
@@ -84,6 +85,11 @@ int main(){
   CHECK(pins.count(4)==0); // nothing applied
   printf("%s\n",status().c_str());
   CHECK(noHealth(status())=="{\"camera\":1,\"framesize\":5,\"quality\":10,\"speed\":8,\"trim\":0,\"rotation\":0,\"wifi\":\"ap\",\"ssid\":\"\",\"apName\":\"Scout32\",\"hostname\":\"Scout32\",\"appassSet\":0,\"pagepassSet\":0,\"firmware\":\"fedcba9876543210\",\"controllers\":[],\"pairing\":0,\"flash\":10}");
+  printf("-- video on port 80: redirected to port 81 of the same host\n");
+  auto redirect=[](const char*host){ hostHdr=host; respHdrs.clear(); httpd_req_t r{}; r.query="token=abc"; stream_redirect_handler(&r); hostHdr=""; return r.code==307?respHdrs["Location"]:std::to_string(r.code); };
+  CHECK(redirect("192.168.4.1")=="http://192.168.4.1:81/stream?token=abc");
+  CHECK(redirect("10.6.101.204:80")=="http://10.6.101.204:81/stream?token=abc");
+  CHECK(redirect("")=="404"); // No Host header
   printf("-- changes\n");
   CHECK(ctl("speed","3").code==200); CHECK(nvs["speed"]==3 && nvsWrites==1 && speed==3*endpoint);
   CHECK(ctl("speed","3").code==200); CHECK(nvsWrites==1); // unchanged: no write

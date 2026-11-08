@@ -195,7 +195,7 @@ const tests = {
     check('sliders show the saved settings', ui.speed === '5' && ui.trim === '-100' && ui.flash === '50' && ui.quality === '20' &&
           ui.framesize === '3', ui);
     check('the saved rotation is applied', ui.rotated === 'rotate(270deg)', ui.rotated);
-    check('the video starts', (await E(`stream.src`)).includes(':81/stream?token=' + scout.token));
+    check('the video starts, on the page\'s address', (await E(`stream.src`)) === (await E(`location.origin`)) + '/stream?token=' + scout.token);
     await E(`speed.value = 2; speed.dispatchEvent(new Event('change'))`);
     await E(`rotate.click()`);
     await sleep(300);

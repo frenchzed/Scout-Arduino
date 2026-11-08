@@ -11,7 +11,8 @@ function control(variable, value){
 }
  // Functions to control streaming
 var source = document.getElementById('stream');
-var streamURL = document.location.origin+':81/stream?token='+token;
+//On the page's own address: a reverse proxy can send /stream to port 81, else the Scout redirects there.
+var streamURL = document.location.origin+'/stream?token='+token;
 //Without a camera, show a message instead of the video, and disable the sliders that only affect the video.
 function noCamera(){
   source.style.display = 'none';
