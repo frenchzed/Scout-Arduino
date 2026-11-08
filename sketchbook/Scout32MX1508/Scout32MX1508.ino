@@ -45,6 +45,7 @@ Updates since 2.3
 - The page asks for the video at /stream on its own address, redirected to port 81, so a reverse proxy can serve it.
 - Memory requests of 64 bytes and more go to PSRAM, leaving more internal memory to Wi-Fi.
 - No conversion of non-JPEG frames (the camera always sends JPEG), which frees 8 KB of internal memory.
+- Controllers: one connected at a time instead of two, which frees 5.6 KB of internal memory.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.

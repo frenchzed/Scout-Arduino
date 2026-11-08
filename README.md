@@ -331,8 +331,9 @@ The first build takes longer: the library has over a hundred files to compile.
 2. Within 60 seconds, put the controller in pairing mode (see its manual).
 
 The page shows the controller once it's connected. The rover remembers up to 4 controllers, and
-2 can be connected at once. A paired controller reconnects by itself when turned on, others are
-turned away. **Forget all** removes them all, so they need pairing again.
+one can be connected at a time (each takes memory the video needs). A paired controller reconnects
+by itself when turned on, others are turned away. **Forget all** removes them all, so they need
+pairing again.
 
 ### Drive with it
 
