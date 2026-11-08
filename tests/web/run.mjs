@@ -290,6 +290,22 @@ const tests = {
     noExceptions();
   },
 
+  async fullscreen() {
+    await load();
+    await E(`fullscreen.click()`);
+    await sleep(300);
+    const on = await E(`({full: document.body.classList.contains('full'), pos: getComputedStyle(drive).position,
+                         fs: document.fullscreenElement === drive})`);
+    check('the button fills the screen with the video and the pads', on.full && on.pos === 'fixed', on);
+    await E(`fullscreen.click()`);
+    await sleep(300);
+    check('pressing it again goes back', !(await E(`document.body.classList.contains('full')`)) &&
+          (await E(`getComputedStyle(drive).position`)) === 'static');
+    await E(`document.body.classList.add('full'); document.dispatchEvent(new Event('fullscreenchange'))`);
+    check('leaving full screen another way (Escape) goes back too', !(await E(`document.body.classList.contains('full')`)));
+    noExceptions();
+  },
+
   async touch() {
     await load();
     const centre = id => E(`(r => ({x: r.x + r.width / 2, y: r.y + r.height / 2}))(${id}.getBoundingClientRect())`);

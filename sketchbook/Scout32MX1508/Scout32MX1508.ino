@@ -53,6 +53,7 @@ Updates since 2.3
 - The camera turns the picture by 180 degrees itself, so snapshots come out the right way up too.
 - Page redesigned for phones: dark, video first, a layout for holding the phone sideways, touch buttons that
   don't select text or open menus, and the camera settings together in the Picture section.
+- Full screen button for the video and the driving buttons.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.

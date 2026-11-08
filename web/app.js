@@ -207,6 +207,19 @@ function updateFirmware(){
   msg.textContent = 'Uploading...';
   x.send(file);
 }
+//Full screen, for the video and the driving buttons. The 'full' class does the layout, so where the browser can't
+//make an element full screen (iPhones) it still fills the window. Leaving it with Escape removes the class too.
+function toggleFullscreen(){
+  var drive = document.getElementById('drive');
+  if (document.body.classList.contains('full')) {
+    document.body.classList.remove('full');
+    if (document.fullscreenElement) {document.exitFullscreen().catch(function(e){});}
+    return;
+  }
+  document.body.classList.add('full');
+  if (drive.requestFullscreen) {drive.requestFullscreen().catch(function(e){});}
+}
+document.addEventListener('fullscreenchange', function(){ if (!document.fullscreenElement) {document.body.classList.remove('full');} });
 //Camera rotation, in quarter turns. The Scout saves it with the other settings, and its camera does the 180 degree
 //part: the page only turns the video by the remaining 90, when there is one, shrunk to fit the 4:3 frame.
 var rotation = 0;

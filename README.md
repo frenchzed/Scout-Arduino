@@ -183,6 +183,8 @@ over Wi-Fi.
    [Wi-Fi](#wi-fi)), use its address on that network.
 4. Drive with the **arrow keys**, or hold the on-screen arrow buttons: forward and back under your
    left thumb, left and right under your right one. Held sideways, a phone shows the video between them.
+   The button in the video's corner puts the video and the buttons on the whole screen (on an iPhone,
+   the whole browser window).
    With a firmware built for them, a [Bluetooth controller](#bluetooth-controllers) works too.
 
 The page also has these controls:
