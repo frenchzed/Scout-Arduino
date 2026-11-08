@@ -21,7 +21,7 @@ const scout = {
   reset(state) {
     this.token = crypto.randomBytes(16).toString('hex');
     this.badPage = false; this.btRunning = true; this.pairUntil = 0; this.log = []; this.noSocket = false;
-    this.state = {camera: 1, framesize: 3, quality: 20, speed: 5, trim: -100, rotation: 270, flash: 50,
+    this.state = {camera: 1, framesize: 3, quality: 20, brightness: -1, contrast: 1, saturation: 2, mirror: 1, speed: 5, trim: -100, rotation: 270, flash: 50,
                   wifi: 'ap', ssid: '', apName: 'Scout32', hostname: 'Scout32', appassSet: 0, pagepassSet: 0, ...state};
   },
   reboot() { // A new token, and the WebSockets close, like a restart
@@ -52,7 +52,7 @@ function respond(req, res, body) {
     if (scout.pairUntil && Date.now() > scout.pairUntil) { st.controllers = [{name: '8BitDo Zero 2 gamepad', rssi: 0}]; scout.pairUntil = 0; }
     const out = {...st};
     if (st.controllers) out.pairing = scout.pairUntil ? Math.ceil((scout.pairUntil - Date.now()) / 1000) : 0;
-    if (!st.camera) { delete out.framesize; delete out.quality; }
+    if (!st.camera) for (const k of ['framesize', 'quality', 'brightness', 'contrast', 'saturation', 'mirror']) delete out[k];
     res.setHeader('Content-Type', 'application/json');
     return send(200, JSON.stringify(out));
   }
@@ -209,6 +209,12 @@ const tests = {
     await E(`rotate.click()`);
     await sleep(300);
     check('a slider change is sent', scout.requests(/var=speed&val=2$/).length === 1, scout.log);
+    const pic = await E(`({b: brightness.value, c: contrast.value, s: saturation.value, m: mirror.checked, shown: !picturebox.hidden})`);
+    check('the picture settings show the saved ones', pic.b === '-1' && pic.c === '1' && pic.s === '2' && pic.m === true && pic.shown, pic);
+    await E(`brightness.value = 2; brightness.dispatchEvent(new Event('change')); mirror.click()`);
+    await sleep(300);
+    check('changing them is sent', scout.requests(/var=brightness&val=2$/).length === 1 && scout.requests(/var=mirror&val=0$/).length === 1,
+          scout.log);
     check('rotating sends the new rotation', scout.state.rotation === 0 && (await E(`stream.style.transform`)) === 'rotate(0deg)');
     noExceptions();
   },
@@ -243,6 +249,7 @@ const tests = {
     const ui = await E(`({video: stream.style.display, msg: getComputedStyle(nocam).display, q: quality.disabled, f: framesize.disabled, src: stream.src})`);
     check('without a camera, a message replaces the video', ui.video === 'none' && ui.msg === 'flex' && !ui.src.includes('stream'), ui);
     check('without a camera, the video sliders are disabled', ui.q && ui.f, ui);
+    check('and the picture settings are hidden', await E(`picturebox.hidden`));
     noExceptions();
   },
 

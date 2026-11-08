@@ -193,6 +193,7 @@ The page also has these controls:
 | Lights | Headlight (flash LED) brightness, off by default |
 | Quality / Resolution | JPEG quality and frame size of the video |
 | Rotate Cam | Rotates the video by 90° to match how the camera is mounted |
+| Picture section | Brightness, contrast and saturation, and Mirror to swap left and right |
 
 The rover saves these settings as soon as you change them and restores them when it boots, so they
 survive a reboot or a battery change. Uploading new firmware keeps them. To reset them to the

@@ -28,6 +28,14 @@
         <tr><td align="center">Rotation</td><td align="center" colspan="2"><input type="button" value="Rotate Cam" id="rotate" onclick="rotateImg()"></td></tr>
         </table>
       </section>
+      <details id="picturebox" class="panel"> <!-- Hidden without a camera -->
+        <summary>Picture</summary>
+        <label>Brightness <input type="range" id="brightness" min="-2" max="2" value="0" onchange="control('brightness', this.value);"></label>
+        <label>Contrast <input type="range" id="contrast" min="-2" max="2" value="1" onchange="control('contrast', this.value);"></label>
+        <label>Saturation <input type="range" id="saturation" min="-2" max="2" value="1" onchange="control('saturation', this.value);"></label>
+        <label>Mirror <input type="checkbox" id="mirror" onchange="control('mirror', this.checked ? 1 : 0);"></label>
+        <p>Mirror swaps left and right. With Rotate Cam, it fits any way the camera is mounted.</p>
+      </details>
       <details id="healthbox" class="panel">
         <summary>Status</summary>
         <div id="tiles"></div>

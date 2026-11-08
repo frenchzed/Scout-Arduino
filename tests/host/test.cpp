@@ -29,6 +29,8 @@ std::map<int,uint32_t> pins; void ledcWrite(int p,uint32_t d){pins[p]=d;} void d
 const int MotorLeftForward=12, MotorRightForward=15, MotorLeftReverse=13, MotorRightReverse=14, LEDPIN=4;
 static int sfs(sensor_t*s,framesize_t f){s->status.framesize=f;return 0;}
 static int sq(sensor_t*s,int q){s->status.quality=q;return 0;}
+static int sb(sensor_t*s,int v){s->status.brightness=v;return 0;} static int sc(sensor_t*s,int v){s->status.contrast=v;return 0;}
+static int ss(sensor_t*s,int v){s->status.saturation=v;return 0;} static int sh(sensor_t*s,int v){s->status.hmirror=v;return 0;}
 sensor_t cam; bool haveCam=true;
 sensor_t *esp_camera_sensor_get(){return haveCam?&cam:NULL;}
 // Frames the camera gives, by start time in µs (none by default), and when it last woke up
@@ -74,7 +76,7 @@ httpd_req_t ctl(const char*var,const char*val,const char*tok=nullptr){ httpd_req
 std::string status(){ httpd_req_t r{}; r.query=std::string("token=")+token; status_handler(&r); return r.body; }
 // Simulated boot: globals back to their initial values, camera as setup() leaves it, then loadSettings()
 void boot(){ speed=8*endpoint; trim=0; lights=0; rotation=0; carcommand=5; actstate=stp; settings=Preferences(); settingsOpen=false;
-  cam={PIXFORMAT_JPEG,{FRAMESIZE_QVGA,10},sfs,sq}; pins.clear(); loadSettings(); }
+  cam={PIXFORMAT_JPEG,{FRAMESIZE_QVGA,10,0,1,1,1},sfs,sq,sb,sc,ss,sh}; pins.clear(); loadSettings(); }
 httpd_req_t post(std::string body, int timeouts=0, const char*tok=nullptr){ httpd_req_t r{}; r.query=std::string("token=")+(tok?tok:token); r.reqbody=body; r.content_len=body.size(); r.timeouts=timeouts; settings_handler(&r); return r; }
 #include <string>
 static bool jsonValid(const std::string&j){ std::string cmd="python3 -c 'import json,sys; json.loads(sys.stdin.read())' <<'XEOF'\n"+j+"\nXEOF"; return system(cmd.c_str())==0; }
@@ -87,7 +89,7 @@ int main(){
   CHECK(nvs.empty()); CHECK(speed==8*endpoint && trim==0 && lights==0 && rotation==0);
   CHECK(pins.count(4)==0); // nothing applied
   printf("%s\n",status().c_str());
-  CHECK(noHealth(status())=="{\"camera\":1,\"framesize\":5,\"quality\":10,\"speed\":8,\"trim\":0,\"rotation\":0,\"wifi\":\"ap\",\"ssid\":\"\",\"apName\":\"Scout32\",\"hostname\":\"Scout32\",\"appassSet\":0,\"pagepassSet\":0,\"firmware\":\"fedcba9876543210\",\"controllers\":[],\"pairing\":0,\"flash\":0}");
+  CHECK(noHealth(status())=="{\"camera\":1,\"framesize\":5,\"quality\":10,\"brightness\":0,\"contrast\":1,\"saturation\":1,\"mirror\":0,\"speed\":8,\"trim\":0,\"rotation\":0,\"wifi\":\"ap\",\"ssid\":\"\",\"apName\":\"Scout32\",\"hostname\":\"Scout32\",\"appassSet\":0,\"pagepassSet\":0,\"firmware\":\"fedcba9876543210\",\"controllers\":[],\"pairing\":0,\"flash\":0}");
   printf("-- video on port 80: redirected to port 81 of the same host\n");
   auto redirect=[](const char*host){ hostHdr=host; respHdrs.clear(); httpd_req_t r{}; r.query="token=abc"; stream_redirect_handler(&r); hostHdr=""; return r.code==307?respHdrs["Location"]:std::to_string(r.code); };
   CHECK(redirect("192.168.4.1")=="http://192.168.4.1:81/stream?token=abc");
@@ -104,6 +106,10 @@ int main(){
   ctl("quality","40"); CHECK(nvs["quality"]==40 && cam.status.quality==40);
   ctl("framesize","99"); CHECK(nvs["framesize"]==6 && cam.status.framesize==FRAMESIZE_CIF);
   ctl("framesize","2"); CHECK(nvs["framesize"]==2 && cam.status.framesize==FRAMESIZE_QCIF);
+  ctl("brightness","5"); CHECK(nvs["brightness"]==2 && cam.status.brightness==2);
+  ctl("contrast","-9"); CHECK(nvs["contrast"]==-2 && cam.status.contrast==-2);
+  ctl("saturation","0"); CHECK(nvs["saturation"]==0 && cam.status.saturation==0);
+  ctl("mirror","7"); CHECK(nvs["mirror"]==1 && cam.status.hmirror==0); // Mirroring turns the sensor's mirror off
   CHECK(camWakes==camDones && camWakes>0); // The camera woken for each camera setting, and let go
   { int w=camWakes; ctl("speed","4"); CHECK(camWakes==w); ctl("speed","3"); } // Not for the others
   { httpd_req_t r{}; r.query=std::string("token=")+token; capture_handler(&r); CHECK(r.code==500 && camWakes==camDones); } // No frame: let go too
@@ -129,14 +135,16 @@ int main(){
   CHECK(nvsWrites==w); // loading doesn't write
   CHECK(speed==4*endpoint && trim==-8192 && lights==200 && rotation==180 && pins[4]==200);
   CHECK(cam.status.quality==40 && cam.status.framesize==FRAMESIZE_QCIF);
+  CHECK(cam.status.brightness==2 && cam.status.contrast==-2 && cam.status.saturation==0 && cam.status.hmirror==0);
   CHECK(pins.count(12)==0); // motors not started by speed/trim
   printf("%s\n",status().c_str());
-  CHECK(noHealth(status())=="{\"camera\":1,\"framesize\":2,\"quality\":40,\"speed\":4,\"trim\":-1024,\"rotation\":180,\"wifi\":\"ap\",\"ssid\":\"\",\"apName\":\"Scout32\",\"hostname\":\"Scout32\",\"appassSet\":0,\"pagepassSet\":0,\"firmware\":\"fedcba9876543210\",\"controllers\":[],\"pairing\":0,\"flash\":200}");
+  CHECK(noHealth(status())=="{\"camera\":1,\"framesize\":2,\"quality\":40,\"brightness\":2,\"contrast\":-2,\"saturation\":0,\"mirror\":1,\"speed\":4,\"trim\":-1024,\"rotation\":180,\"wifi\":\"ap\",\"ssid\":\"\",\"apName\":\"Scout32\",\"hostname\":\"Scout32\",\"appassSet\":0,\"pagepassSet\":0,\"firmware\":\"fedcba9876543210\",\"controllers\":[],\"pairing\":0,\"flash\":200}");
   printf("-- out of range values in flash are clamped\n");
   nvs["speed"]=99; nvs["flash"]=-3; nvs["framesize"]=-1; nvs["rotation"]=45; boot();
   CHECK(speed==8*endpoint && lights==0 && cam.status.framesize==FRAMESIZE_96X96 && rotation==0);
   printf("-- no camera\n"); haveCam=false; w=nvsWrites; boot();
   CHECK(ctl("quality","20").code==500 && ctl("framesize","1").code==500); CHECK(nvsWrites==w && nvs["quality"]==40);
+  CHECK(ctl("brightness","0").code==500 && ctl("mirror","0").code==500); CHECK(nvsWrites==w && nvs["mirror"]==1);
   CHECK(ctl("speed","5").code==200 && nvs["speed"]==5);
   printf("%s\n",status().c_str());
   haveCam=true;

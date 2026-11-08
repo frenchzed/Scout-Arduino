@@ -227,10 +227,11 @@ static void drive(double left, double right)
 int carcommand = 5;
 static void car(int val);
 
-// Settings the web page can change: the JSON keys of /status, and (except rotation) the slider ids.
+// Settings the web page can change: the JSON keys of /status, and (except rotation) the ids of the page's controls.
 // Saved to flash when they change and restored at boot by loadSettings(), in the "scout32" NVS namespace.
 // Uploading the firmware keeps them, uploading with "Erase All Flash" enabled resets them.
-static const char* const SettingNames[] = {"speed", "trim", "flash", "quality", "framesize", "rotation"};
+static const char* const SettingNames[] = {"speed", "trim", "flash", "quality", "framesize", "rotation",
+                                           "brightness", "contrast", "saturation", "mirror"};
 static Preferences settings;
 static bool settingsOpen = false;
 int rotation = 0; // Video rotation in degrees: 0, 90, 180 or 270. Only the page uses it, to rotate the image.
@@ -253,6 +254,24 @@ static int applySetting(const char *variable, int &val)
       if      (val > 63) val = 63;   // Same range as the web UI slider. Lower is better quality but larger frames.
       else if (val < 10) val = 10;
       if (s) { cameraWake(); res = s->set_quality(s, val); cameraDone(); } // Woken for the write, rather than writing to a powered-down sensor
+      else res = -1; // No camera
+    }
+    else if(!strcmp(variable, "brightness") || !strcmp(variable, "contrast") || !strcmp(variable, "saturation"))
+    {
+      val = constrain(val, -2, 2); // The sensor's range
+      if (!s) res = -1; // No camera
+      else {
+        cameraWake();
+        res = variable[0] == 'b' ? s->set_brightness(s, val) : variable[0] == 'c' ? s->set_contrast(s, val) : s->set_saturation(s, val);
+        cameraDone();
+      }
+    }
+    else if(!strcmp(variable, "mirror"))
+    {
+      val = val ? 1 : 0;
+      // Mirrors left and right. setup() turns on the sensor's mirror (and flip) by default, so mirroring the picture
+      // turns the sensor's mirror off. With the page's rotation, this covers every way the camera can be mounted.
+      if (s) { cameraWake(); res = s->set_hmirror(s, !val); cameraDone(); }
       else res = -1; // No camera
     }
     else if(!strcmp(variable, "flash")) 
@@ -834,6 +853,9 @@ static esp_err_t status_handler(httpd_req_t *req){
       }
       p+=sprintf(p, "\"framesize\":%d,", framesize);
       p+=sprintf(p, "\"quality\":%u,", s->status.quality);
+      p+=sprintf(p, "\"brightness\":%d,\"contrast\":%d,\"saturation\":%d,", s->status.brightness, s->status.contrast,
+                 s->status.saturation);
+      p+=sprintf(p, "\"mirror\":%d,", s->status.hmirror ? 0 : 1); // See applySetting()
     }
     p+=sprintf(p, "\"speed\":%d,", speed / endpoint);
     p+=sprintf(p, "\"trim\":%d,", trim / 8);

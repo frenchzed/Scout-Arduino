@@ -13,9 +13,11 @@ function control(variable, value){
 var source = document.getElementById('stream');
 //On the page's own address: a reverse proxy can send /stream to port 81, else the Scout redirects there.
 var streamURL = document.location.origin+'/stream?token='+token;
-//Without a camera, show a message instead of the video, and disable the sliders that only affect the video.
+//Without a camera, show a message instead of the video, disable the sliders that only affect the video, and hide the
+//picture settings.
 function noCamera(){
   source.style.display = 'none';
+  document.getElementById('picturebox').hidden = true;
   document.getElementById('nocam').style.display = 'flex';
   document.getElementById('quality').disabled = true;
   document.getElementById('framesize').disabled = true;
@@ -216,10 +218,13 @@ function rotateImg() {
   showRotation();
   control('rotation', rotation);
 }
-//Sync the sliders with the Scout's current settings, which it saves and restores at boot.
-//The JSON keys match the slider ids. Start the video once we know there is a camera.
+//Sync the sliders and the checkbox with the Scout's current settings, which it saves and restores at boot.
+//The JSON keys match their ids. Start the video once we know there is a camera.
 fetch(document.location.origin+'/status?token='+token).then(checkResponse).then(function(r){return r.json();}).then(function(st){
-  for (var k in st) {var el = document.getElementById(k); if (el) {el.value = st[k];}}
+  for (var k in st) {
+    var el = document.getElementById(k);
+    if (el && el.type === 'checkbox') {el.checked = !!st[k];} else if (el) {el.value = st[k];}
+  }
   if (st.rotation !== undefined) {rotation = st.rotation; showRotation();}
   if (st.wifi !== undefined) {showWifi(st);}
   if (st.pagepassSet !== undefined) {showPagePassword(st);}

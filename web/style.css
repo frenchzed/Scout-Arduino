@@ -10,6 +10,8 @@ figure{margin:0;padding:0;}
 .panel p{margin:4px 0;}
 .panel label{display:flex;justify-content:space-between;align-items:center;margin:4px 0;}
 .panel input{width:260px;font-size:16px;} /* 16px: iOS Safari zooms into smaller fields */
+.panel input[type=range]{width:260px;}
+.panel input[type=checkbox]{width:24px;height:24px;margin:0 236px 0 0;} /* Lined up with the fields: 24 + 236 = 260px */
 .panel button{display:inline-block;height:40px;margin:4px 8px 4px 0;}
 .message{font-weight:bold;}
 #health{white-space:pre-line;}
