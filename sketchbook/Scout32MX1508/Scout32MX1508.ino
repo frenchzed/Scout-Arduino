@@ -43,6 +43,7 @@ Updates since 2.3
 - Camera clock at 24 MHz instead of 20, whose harmonics fall on Wi-Fi channels and stalled the Wi-Fi.
 - Controllers: Bluetooth Classic only, and smaller task stacks, to leave memory for Wi-Fi with the camera on.
 - The page asks for the video at /stream on its own address, redirected to port 81, so a reverse proxy can serve it.
+- Memory requests of 64 bytes and more go to PSRAM, leaving more internal memory to Wi-Fi.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
@@ -77,6 +78,7 @@ int maxconnection = 1; // Only allow one at a time
 #include <WiFi.h>
 #include "esp_wifi.h"
 #include "esp_camera.h"
+#include "esp_heap_caps.h"
 #include "soc/soc.h"
 #include "soc/rtc_cntl_reg.h"
 
@@ -213,6 +215,11 @@ void setup()
   // 80 MHz, the lowest the Wi-Fi works at, saves power: the CPU is mostly idle (a few % load). It replaces the
   // board's "CPU Frequency" option. The bus stays at 80 MHz, so the motor PWM and the camera clock don't change.
   setCpuFrequencyMhz(80);
+  // Memory requests of 64 bytes and more go to PSRAM, not just those of 4 KB and more: the web server's buffers,
+  // the network's while streaming, Bluetooth's. Internal memory is short with the camera and Bluetooth on: this
+  // leaves about 50 KB free instead of 30, and a stream takes about 8 KB of it instead of 16. What has to be in
+  // internal memory (Wi-Fi's DMA buffers, the camera's, task stacks) asks for it explicitly.
+  heap_caps_malloc_extmem_enable(64);
   WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0); // Prevent brownouts by silencing them. You probably want to keep this.
   
   Serial.begin(115200);
