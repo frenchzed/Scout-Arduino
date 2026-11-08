@@ -17,7 +17,6 @@ unsigned long heartbeat = 0; // millis() of the last command, for the failsafe
 #include "esp_http_server.h"
 #include "esp_timer.h"
 #include "esp_camera.h"
-#include "esp_heap_caps.h"
 #include "Arduino.h"
 #include <mutex>
 #include <atomic>
@@ -650,9 +649,6 @@ static esp_err_t update_handler(httpd_req_t *req)
         updating = true; // And controllers are ignored
     }
     Serial.printf("Updating the firmware, %u bytes\n", (unsigned)req->content_len);
-    // Back to the core's 4 KB threshold for PSRAM (setup() lowers it to 64 bytes) while the update runs: with the
-    // network's buffers in PSRAM, which can't be read while the flash is written, uploads took 4 times longer.
-    heap_caps_malloc_extmem_enable(4096);
 
     const char *error = NULL;
     bool connected = true;
@@ -673,7 +669,6 @@ static esp_err_t update_handler(httpd_req_t *req)
     if (error) {
         Serial.printf("Firmware update failed: %s\n", error);
         Update.abort();
-        heap_caps_malloc_extmem_enable(64);
         {
             std::lock_guard<std::mutex> lock(motorLock);
             updating = false;

@@ -12,8 +12,6 @@
 #include "Update.h"
 #include "esp_ota_ops.h"
 #include "esp_app_desc.h"
-#include "esp_heap_caps.h"
-size_t psramFrom=64;
 std::map<std::string,int32_t> nvs; std::map<std::string,std::string> nvsStr; int nvsWrites=0; bool nvsOpenFails=false, nvsWriteFails=false; int nvsGetStrMissing=0;
 WiFiT WiFi{WIFI_MODE_AP}; const char* apName="Scout32"; const char* apPassword=""; const char* hostname="Scout32"; const char* pagePassword=""; String wifiHome; bool wifiFallback=false;
 UpdateT Update; esp_ota_img_states_t otaState=ESP_OTA_IMG_UNDEFINED; esp_partition_t part1{"app1"}; int markedValid=0, markedInvalid=0, timerStops=0;
@@ -210,11 +208,10 @@ void otaTests(){
   const char*saved=otaPassword; otaPassword=""; r=upd(fw,""); CHECK(r.code==401 && r.body.find("disabled")!=std::string::npos); otaPassword=saved;
   printf("-- ota: refused\n");
   r=upd("", "s3cret-pw"); CHECK(r.code==400 && r.body=="No firmware");
-  r=upd(fw,"s3cret-pw",0,2000000); CHECK(r.code==400 && r.body=="Not Enough Space" && psramFrom==64);
+  r=upd(fw,"s3cret-pw",0,2000000); CHECK(r.code==400 && r.body=="Not Enough Space");
   std::string notfw(5000,'x'); r=upd(notfw,"s3cret-pw"); CHECK(r.code==500 && r.body.find("Magic")!=std::string::npos && Update.aborted && timerStarts==0);
-  CHECK(psramFrom==64); // Back to small allocations in PSRAM after a failed update
   printf("-- ota: interrupted upload\n");
-  r=upd(fw.substr(0,6000),"s3cret-pw",0,fw.size()); CHECK(r.code==-1 && Update.aborted && !Update.ended && timerStarts==0 && psramFrom==64);
+  r=upd(fw.substr(0,6000),"s3cret-pw",0,fw.size()); CHECK(r.code==-1 && Update.aborted && !Update.ended && timerStarts==0);
   printf("-- ota: too many timeouts\n");
   r=upd(fw,"s3cret-pw",4); CHECK(r.code==-1 && Update.aborted && timerStarts==0);
   CHECK(!updating); // A failed update lets the controllers drive again
@@ -222,8 +219,6 @@ void otaTests(){
   carcommand=1; actstate=fwd; motorsRunning=true;
   r=upd(fw,"s3cret-pw",3); CHECK(r.code==200 && r.body=="Updated, restarting" && Update.ended && !Update.aborted && Update.data==fw);
   CHECK(timerStarts==1 && lastTimerUs==1000000 && carcommand==5 && !motorsRunning);
-  CHECK(psramFrom==4096); // The core's threshold during the update, until the restart
-  psramFrom=64;
   printf("-- ota: controllers ignored once an update is written\n");
   controllerDrive(true,false,false,false); CHECK(updating && !motorsRunning && carcommand==5 && !controllerDriving);
   updating=false; // For the tests below, as if restarted
