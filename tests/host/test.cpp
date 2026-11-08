@@ -69,7 +69,7 @@ int fails=0, checks=0;
 httpd_req_t ctl(const char*var,const char*val,const char*tok=nullptr){ httpd_req_t r{}; r.query=std::string("var=")+var+"&val="+val+"&token="+(tok?tok:token); cmd_handler(&r); return r; }
 std::string status(){ httpd_req_t r{}; r.query=std::string("token=")+token; status_handler(&r); return r.body; }
 // Simulated boot: globals back to their initial values, camera as setup() leaves it, then loadSettings()
-void boot(){ speed=8*endpoint; trim=0; lights=10; rotation=0; carcommand=5; actstate=stp; settings=Preferences(); settingsOpen=false;
+void boot(){ speed=8*endpoint; trim=0; lights=0; rotation=0; carcommand=5; actstate=stp; settings=Preferences(); settingsOpen=false;
   cam={PIXFORMAT_JPEG,{FRAMESIZE_QVGA,10},sfs,sq}; pins.clear(); loadSettings(); }
 httpd_req_t post(std::string body, int timeouts=0, const char*tok=nullptr){ httpd_req_t r{}; r.query=std::string("token=")+(tok?tok:token); r.reqbody=body; r.content_len=body.size(); r.timeouts=timeouts; settings_handler(&r); return r; }
 #include <string>
@@ -80,10 +80,10 @@ std::string noHealth(std::string st){ size_t a=st.find("\"uptime\""), b=st.find(
 int main(){
   strcpy(token,"0123456789abcdef0123456789abcdef");
   printf("-- fresh flash\n"); boot();
-  CHECK(nvs.empty()); CHECK(speed==8*endpoint && trim==0 && lights==10 && rotation==0);
+  CHECK(nvs.empty()); CHECK(speed==8*endpoint && trim==0 && lights==0 && rotation==0);
   CHECK(pins.count(4)==0); // nothing applied
   printf("%s\n",status().c_str());
-  CHECK(noHealth(status())=="{\"camera\":1,\"framesize\":5,\"quality\":10,\"speed\":8,\"trim\":0,\"rotation\":0,\"wifi\":\"ap\",\"ssid\":\"\",\"apName\":\"Scout32\",\"hostname\":\"Scout32\",\"appassSet\":0,\"pagepassSet\":0,\"firmware\":\"fedcba9876543210\",\"controllers\":[],\"pairing\":0,\"flash\":10}");
+  CHECK(noHealth(status())=="{\"camera\":1,\"framesize\":5,\"quality\":10,\"speed\":8,\"trim\":0,\"rotation\":0,\"wifi\":\"ap\",\"ssid\":\"\",\"apName\":\"Scout32\",\"hostname\":\"Scout32\",\"appassSet\":0,\"pagepassSet\":0,\"firmware\":\"fedcba9876543210\",\"controllers\":[],\"pairing\":0,\"flash\":0}");
   printf("-- video on port 80: redirected to port 81 of the same host\n");
   auto redirect=[](const char*host){ hostHdr=host; respHdrs.clear(); httpd_req_t r{}; r.query="token=abc"; stream_redirect_handler(&r); hostHdr=""; return r.code==307?respHdrs["Location"]:std::to_string(r.code); };
   CHECK(redirect("192.168.4.1")=="http://192.168.4.1:81/stream?token=abc");
@@ -130,7 +130,7 @@ int main(){
   printf("%s\n",status().c_str());
   haveCam=true;
   printf("-- NVS can't be opened\n"); nvsOpenFails=true; w=nvsWrites; boot();
-  CHECK(speed==8*endpoint && lights==10);
+  CHECK(speed==8*endpoint && lights==0);
   CHECK(ctl("speed","2").code==200 && speed==2*endpoint && nvsWrites==w);
   nvsOpenFails=false; boot();
   wifiTests();

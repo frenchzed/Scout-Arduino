@@ -9,7 +9,7 @@ extern const int LEDPIN; // LED GPIO Pin
 int endpoint = 8000;
 int speed = 8 * endpoint;
 int trim = 0;
-int lights = 10; // Headlight brightness (0-255), also used by setup() after the ready blink
+int lights = 0; // Headlight brightness (0-255), off until set from the page. Also used by setup() after the ready blink
 unsigned long heartbeat = 0; // millis() of the last command, for the failsafe
 
 // Libraries. Updated for ESP32 Arduino core 3.x

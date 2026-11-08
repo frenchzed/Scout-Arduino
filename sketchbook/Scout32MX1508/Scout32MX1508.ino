@@ -48,6 +48,7 @@ Updates since 2.3
 - Controllers: one connected at a time instead of two, which frees 5.6 KB of internal memory.
 - The camera sleeps (its clock stopped) when nobody has watched for 10 seconds, to save power.
 - The page stops the video while it's hidden, so the camera can sleep.
+- The headlight is off by default instead of dimly lit, to save power.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
@@ -341,7 +342,7 @@ void setup()
   loadSettings();
 
   //Flash LED as ready indicator
-  //At least at the default brightness, so it shows even if the lights were saved off
+  //At least dimly (10 of 255), so it shows even with the lights off
   for (int i=0;i<5;i++) 
     {
       ledcWrite(LEDPIN,0);  // flash led

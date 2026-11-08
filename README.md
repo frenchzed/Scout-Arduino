@@ -190,7 +190,7 @@ The page also has these controls:
 |---------|--------------|
 | Speed | Motor speed, from 0 to 8 |
 | Trim | Corrects drift if one track is faster than the other |
-| Lights | Headlight (flash LED) brightness |
+| Lights | Headlight (flash LED) brightness, off by default |
 | Quality / Resolution | JPEG quality and frame size of the video |
 | Rotate Cam | Rotates the video by 90° to match how the camera is mounted |
 
