@@ -18,7 +18,6 @@ unsigned long heartbeat = 0; // millis() of the last command, for the failsafe
 #include "esp_timer.h"
 #include "esp_camera.h"
 #include "esp_heap_caps.h"
-#include "img_converters.h"
 #include "Arduino.h"
 #include <mutex>
 #include <atomic>
@@ -55,11 +54,6 @@ static const framesize_t FrameSizes[] = {
 static const int FrameSizeCount = sizeof(FrameSizes) / sizeof(FrameSizes[0]);
 
 // Stream Encoding
-typedef struct {
-        httpd_req_t *req;
-        size_t len;
-} jpg_chunking_t;
-
 #define PART_BOUNDARY "123456789000000000000987654321"
 static const char* _STREAM_CONTENT_TYPE = "multipart/x-mixed-replace;boundary=" PART_BOUNDARY;
 static const char* _STREAM_BOUNDARY = "\r\n--" PART_BOUNDARY "\r\n";
@@ -102,18 +96,6 @@ static bool checkToken(httpd_req_t *req){
     return false;
 }
 
-static size_t jpg_encode_stream(void * arg, size_t index, const void* data, size_t len){
-    jpg_chunking_t *j = (jpg_chunking_t *)arg;
-    if(!index){
-        j->len = 0;
-    }
-    if(httpd_resp_send_chunk(j->req, (const char *)data, len) != ESP_OK){
-        return 0;
-    }
-    j->len += len;
-    return len;
-}
-
 static esp_err_t capture_handler(httpd_req_t *req){
     if (!checkToken(req)) return ESP_FAIL;
     camera_fb_t * fb = NULL;
@@ -129,13 +111,9 @@ static esp_err_t capture_handler(httpd_req_t *req){
     httpd_resp_set_type(req, "image/jpeg");
     httpd_resp_set_hdr(req, "Content-Disposition", "inline; filename=capture.jpg");
 
-    if(fb->format == PIXFORMAT_JPEG){
-        res = httpd_resp_send(req, (const char *)fb->buf, fb->len);
-    } else {
-        jpg_chunking_t jchunk = {req, 0};
-        res = frame2jpg_cb(fb, 80, jpg_encode_stream, &jchunk)?ESP_OK:ESP_FAIL;
-        httpd_resp_send_chunk(req, NULL, 0);
-    }
+    // Always JPEG: the camera is set up for it in setup(). Converting other formats would take 8 KB of internal
+    // memory for the encoder's tables.
+    res = httpd_resp_send(req, (const char *)fb->buf, fb->len);
     esp_camera_fb_return(fb);
     return res;
 }
@@ -154,8 +132,6 @@ static struct {
 static esp_err_t stream_handler(httpd_req_t *req){
     camera_fb_t * fb = NULL;
     esp_err_t res = ESP_OK;
-    size_t _jpg_buf_len = 0;
-    uint8_t * _jpg_buf = NULL;
     char part_buf[64];
 
     if (!checkToken(req)) return ESP_FAIL;
@@ -165,53 +141,28 @@ static esp_err_t stream_handler(httpd_req_t *req){
     }
 
     while(true){
-        fb = esp_camera_fb_get();
+        fb = esp_camera_fb_get(); // Always JPEG, see capture_handler()
         if (!fb) {
             Serial.println("Camera capture failed");
-            res = ESP_FAIL;
-        } else {
-             {
-                if(fb->format != PIXFORMAT_JPEG){
-                    bool jpeg_converted = frame2jpg(fb, 80, &_jpg_buf, &_jpg_buf_len);
-                    esp_camera_fb_return(fb);
-                    fb = NULL;
-                    if(!jpeg_converted){
-                        Serial.println("JPEG compression failed");
-                        res = ESP_FAIL;
-                    }
-                } else {
-                    _jpg_buf_len = fb->len;
-                    _jpg_buf = fb->buf;
-                }
-            }
+            return ESP_FAIL;
         }
+        size_t hlen = snprintf(part_buf, sizeof(part_buf), _STREAM_PART, fb->len);
+        res = httpd_resp_send_chunk(req, part_buf, hlen);
         if(res == ESP_OK){
-            size_t hlen = snprintf(part_buf, sizeof(part_buf), _STREAM_PART, _jpg_buf_len);
-            res = httpd_resp_send_chunk(req, part_buf, hlen);
-        }
-        if(res == ESP_OK){
-            res = httpd_resp_send_chunk(req, (const char *)_jpg_buf, _jpg_buf_len);
+            res = httpd_resp_send_chunk(req, (const char *)fb->buf, fb->len);
         }
         if(res == ESP_OK){
             res = httpd_resp_send_chunk(req, _STREAM_BOUNDARY, strlen(_STREAM_BOUNDARY));
         }
         if(res == ESP_OK){
             framesSent++;
-            videoBytes += _jpg_buf_len;
+            videoBytes += fb->len;
         }
-        if(fb){
-            esp_camera_fb_return(fb);
-            fb = NULL;
-            _jpg_buf = NULL;
-        } else if(_jpg_buf){
-            free(_jpg_buf);
-            _jpg_buf = NULL;
-        }
+        esp_camera_fb_return(fb);
         if(res != ESP_OK){
-            break;
+            return res;
         }
     }
-    return res;
 }
 
 // Control Handling from Server

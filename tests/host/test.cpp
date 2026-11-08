@@ -34,8 +34,6 @@ static int sq(sensor_t*s,int q){s->status.quality=q;return 0;}
 sensor_t cam; bool haveCam=true;
 sensor_t *esp_camera_sensor_get(){return haveCam?&cam:NULL;}
 camera_fb_t *esp_camera_fb_get(){return NULL;} void esp_camera_fb_return(camera_fb_t*){}
-bool frame2jpg_cb(camera_fb_t*, int, size_t(*)(void*,size_t,const void*,size_t), void*){return false;}
-bool frame2jpg(camera_fb_t*, int, uint8_t**, size_t*){return false;}
 #include "idf_query.inc"
 size_t httpd_req_get_url_query_len(httpd_req_t*r){return r->query.size();}
 esp_err_t httpd_req_get_url_query_str(httpd_req_t*r,char*b,size_t n){ if(r->query.empty()) return ESP_ERR_NOT_FOUND; snprintf(b,n,"%s",r->query.c_str()); return r->query.size()>=n?ESP_ERR_HTTPD_RESULT_TRUNC:ESP_OK;}
