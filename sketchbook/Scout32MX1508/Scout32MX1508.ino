@@ -40,6 +40,7 @@ Updates since 2.3
 - The page drives over a WebSocket (/ws): commands in order, and a stop as soon as the driving page closes.
 - The CPU runs at 80 MHz instead of 240, to save power.
 - Leftovers removed: CORS headers (the page is served by the Scout itself), stale comments and debug prints.
+- Camera clock at 24 MHz instead of 20, whose harmonics fall on Wi-Fi channels and stalled the Wi-Fi.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
@@ -237,7 +238,9 @@ void setup()
   config.pin_sccb_scl = SIOC_GPIO_NUM;
   config.pin_pwdn = PWDN_GPIO_NUM;
   config.pin_reset = RESET_GPIO_NUM;
-  config.xclk_freq_hz = 20000000;
+  // 24 MHz, not the usual 20: multiples of 20 MHz (2420, 2440, 2460) fall inside Wi-Fi channels 1, 6 and 11, and
+  // with the camera running, the Wi-Fi slowed down or stopped answering. Multiples of 24 MHz miss those channels.
+  config.xclk_freq_hz = 24000000;
   config.pixel_format = PIXFORMAT_JPEG;
   config.grab_mode = CAMERA_GRAB_LATEST; // Always stream the freshest frame (lower latency)
   //init with high specs to pre-allocate larger buffers
