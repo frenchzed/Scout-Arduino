@@ -215,6 +215,11 @@ const tests = {
     await sleep(300);
     check('changing them is sent', scout.requests(/var=brightness&val=2$/).length === 1 && scout.requests(/var=mirror&val=0$/).length === 1,
           scout.log);
+    await E(`picturebox.open = true; quality.scrollIntoView()`);
+    const q = await E(`(r => ({x: r.right - 3, y: r.y + r.height / 2}))(quality.getBoundingClientRect())`);
+    for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', {type, ...q, button: 'left', clickCount: 1});
+    await sleep(300);
+    check('Quality is sharpest to the right (10)', scout.requests(/var=quality&val=10$/).length === 1, scout.log);
     check('rotating sends the new rotation', scout.state.rotation === 0 && (await E(`stream.style.transform`)) === 'rotate(0deg)');
     await E(`rotate.click(); rotate.click()`);
     await sleep(300);

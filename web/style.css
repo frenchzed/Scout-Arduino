@@ -67,6 +67,7 @@ button:focus-visible{outline:2px solid var(--accent-hi);outline-offset:2px;}
 
 input[type=range]{-webkit-appearance:none;appearance:none;height:32px;background:transparent;margin:0;}
 input[type=range]:disabled{opacity:.3;}
+#quality{direction:rtl;} /* The camera's quality is best at its lowest value (10): flipped so sharper is to the right */
 input[type=range]:focus{outline:0;}
 input[type=range]::-webkit-slider-runnable-track{height:6px;background:var(--line);border-radius:3px;}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-11px;border-radius:50%;background:var(--accent-hi);border:0;}

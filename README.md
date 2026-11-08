@@ -200,7 +200,7 @@ The page also has these controls:
 | Speed | Motor speed, from 0 to 8 |
 | Trim | Corrects drift if one track is faster than the other |
 | Lights | Headlight (flash LED) brightness, off by default |
-| Picture → Quality / Resolution | JPEG quality and frame size of the video |
+| Picture → Quality / Resolution | JPEG quality (sharper to the right) and frame size of the video |
 | Picture → Brightness / Contrast / Saturation | The camera's picture settings |
 | Picture → Mirror | Swaps left and right |
 | Picture → Rotate | Rotates the video by 90° to match how the camera is mounted. The camera itself does the 180° turn, so snapshots come out the right way up at 0° and 180° |
