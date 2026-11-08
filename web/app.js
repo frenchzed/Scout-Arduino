@@ -225,8 +225,16 @@ fetch(document.location.origin+'/status?token='+token).then(checkResponse).then(
   if (st.pagepassSet !== undefined) {showPagePassword(st);}
   if (st.controllers !== undefined) {showControllers(st);}
   if (st.uptime !== undefined) {showHealth(st);}
-  if (st.camera === 0) {noCamera();} else {source.src = streamURL;}
-}).catch(function(e){source.src = streamURL;}); // Status unavailable: try the video anyway
+  if (st.camera === 0) {noCamera();} else {startVideo();}
+}).catch(function(e){startVideo();}); // Status unavailable: try the video anyway
+//The video stops while the page is hidden (another tab, phone screen off), so the Scout's camera can sleep and it
+//stops sending frames nobody sees. It starts again when the page shows.
+var videoOn = false;
+function startVideo(){ videoOn = true; if (!document.hidden) {source.src = streamURL;} }
+document.addEventListener('visibilitychange', function(){
+  if (!videoOn) {return;}
+  if (document.hidden) {source.removeAttribute('src');} else {source.src = streamURL;}
+});
 // Functions for Controls via Keypress
 var keyforward=0;
 var keybackward=0;

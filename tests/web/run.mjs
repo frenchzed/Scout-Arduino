@@ -77,6 +77,15 @@ function respond(req, res, body) {
     if (req.headers['x-ota-password'] !== 'right') return send(401, 'Wrong update password');
     return send(200, 'Updated, restarting');
   }
+  if (u.pathname === '/stream') { // Like the rover: a frame every 100 ms until the browser closes it
+    if (!tokenOk) return send(403);
+    const frame = fs.readFileSync(path.join(WEB, 'favicon.png'));
+    res.writeHead(200, {'Content-Type': 'multipart/x-mixed-replace;boundary=frame'});
+    const timer = setInterval(() => res.write(Buffer.concat([
+      Buffer.from(`--frame\r\nContent-Type: image/png\r\nContent-Length: ${frame.length}\r\n\r\n`), frame, Buffer.from('\r\n')])), 100);
+    res.on('close', () => { clearInterval(timer); scout.log.push(`${Date.now()} stream closed`); });
+    return;
+  }
   const file = path.join(WEB, u.pathname);
   if (/^\/[\w.]+$/.test(u.pathname) && fs.existsSync(file)) return send(200, fs.readFileSync(file));
   send(404);
@@ -201,6 +210,31 @@ const tests = {
     await sleep(300);
     check('a slider change is sent', scout.requests(/var=speed&val=2$/).length === 1, scout.log);
     check('rotating sends the new rotation', scout.state.rotation === 0 && (await E(`stream.style.transform`)) === 'rotate(0deg)');
+    noExceptions();
+  },
+
+  async hidden() {
+    await load();
+    // The test's own document.hidden, removed at the end so leaving the page works as usual
+    const hide = h => E(`Object.defineProperty(document, 'hidden', {get: () => ${h}, configurable: true});
+                         document.dispatchEvent(new Event('visibilitychange'))`);
+    check('the video plays', (await E(`stream.src`)).includes('/stream'));
+    scout.log = [];
+    await hide(true);
+    await sleep(500);
+    check('hiding the page stops it', scout.requests(/stream closed/).length === 1 && !(await E(`stream.src`)), scout.log);
+    await hide(false);
+    await sleep(500);
+    check('showing the page starts it again', scout.requests(/GET \/stream/).length === 1 && scout.requests(/stream closed/).length === 1,
+          scout.log);
+    await E(`delete document.hidden`);
+    await load({camera: 0});
+    scout.log = [];
+    await hide(true);
+    await hide(false);
+    await sleep(300);
+    check('without a camera, showing the page doesn\'t start it', scout.requests(/GET \/stream/).length === 0, scout.log);
+    await E(`delete document.hidden`);
     noExceptions();
   },
 

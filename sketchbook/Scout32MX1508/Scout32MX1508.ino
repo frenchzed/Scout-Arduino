@@ -47,6 +47,7 @@ Updates since 2.3
 - No conversion of non-JPEG frames (the camera always sends JPEG), which frees 8 KB of internal memory.
 - Controllers: one connected at a time instead of two, which frees 5.6 KB of internal memory.
 - The camera sleeps (its clock stopped) when nobody has watched for 10 seconds, to save power.
+- The page stops the video while it's hidden, so the camera can sleep.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.

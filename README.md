@@ -241,7 +241,8 @@ http:
 
 To save power, the camera sleeps when nobody has watched for 10 seconds: its clock stops. It wakes up
 when the page asks for the video or a still frame, which delays the first frame by a fraction of a
-second.
+second. The page stops the video while it's hidden (another tab, the phone's screen off), and starts
+it again when it shows.
 
 The video stream is also available on its own at `http://192.168.4.1:81/stream?token=...`, and a
 single still frame at `http://192.168.4.1/capture?token=...`. The rover prints the token on the
