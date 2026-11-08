@@ -41,6 +41,7 @@ Updates since 2.3
 - The CPU runs at 80 MHz instead of 240, to save power.
 - Leftovers removed: CORS headers (the page is served by the Scout itself), stale comments and debug prints.
 - Camera clock at 24 MHz instead of 20, whose harmonics fall on Wi-Fi channels and stalled the Wi-Fi.
+- Controllers: Bluetooth Classic only, and smaller task stacks, to leave memory for Wi-Fi with the camera on.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.

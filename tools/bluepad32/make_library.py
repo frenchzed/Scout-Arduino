@@ -97,6 +97,13 @@ def build(bp, bt, src):
     patch(src / "hci_transport_esp32_vhci.c", "    esp_vhci_host_register_callback(&vhci_host_cb);\n",
           "    esp_bt_sleep_disable(); // Scout32\n")
 
+    # Bluetooth Classic only, as the Scout needs Bluetooth LE's memory for Wi-Fi and the camera (gamepad.cpp frees it).
+    # The port would start the controller in the core's mode, both Classic and LE.
+    patch(src / "hci_transport_esp32_vhci.c", "        esp_bt_controller_config_t bt_cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();\n",
+          "        bt_cfg.mode = ESP_BT_MODE_CLASSIC_BT; // Scout32\n")
+    patch(src / "hci_transport_esp32_vhci.c", "    bt_mode = ESP_BT_MODE_CLASSIC_BT;\n#endif\n",
+          "    bt_mode = ESP_BT_MODE_CLASSIC_BT; // Scout32\n")
+
     # micro-ecc, in its own folder as it has a generic types.h, found through a "uECC.h" at the top
     for f in (bt / "3rd-party/micro-ecc").iterdir():
         if f.suffix in (".c", ".h", ".inc"):

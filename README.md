@@ -211,7 +211,7 @@ a graph of the last 2 minutes for each tile:
 | CPU load | Each core's load, from the time FreeRTOS spends idle |
 | Free memory | Internal memory, what Wi-Fi and Bluetooth need: free now, lowest since boot, largest block |
 | Wi-Fi signal | When joined to a network, in dBm, and the channel |
-| Bluetooth signal | With a controller connected, the best one's signal: "good", or how many dB below good. A Zero 2 still drove fine at −42 dB, across a house, and lost the link just past −44 dB, so it doesn't turn red: there's little warning. When the link drops, the rover stops. Bluetooth LE controllers don't show it |
+| Bluetooth signal | With a controller connected, the best one's signal: "good", or how many dB below good. A Zero 2 still drove fine at −42 dB, across a house, and lost the link just past −44 dB, so it doesn't turn red: there's little warning. When the link drops, the rover stops |
 | Video | Frames and data sent per second, with a camera |
 | Below the tiles | Time since boot and why it started (power on, restart, crash, watchdog...), free PSRAM, devices on the rover's own network, what's driving and the failsafe stops since boot |
 
@@ -275,6 +275,10 @@ Upload* enabled (see [Drive it](#drive-it)). This also resets the other settings
 The rover can be driven with a Bluetooth game controller, paired with the rover itself. It uses
 [Bluepad32](https://github.com/ricardoquesada/bluepad32), which supports most controllers
 (8BitDo, PlayStation, Xbox, Switch and others). Tested with an 8BitDo Zero 2.
+
+Only **Bluetooth Classic** controllers work, which most are. Bluetooth LE ones, such as Xbox
+controllers with recent firmware, don't connect: the rover turns Bluetooth LE off, as Wi-Fi and the
+camera need its memory.
 
 **It's off by default**, because it needs an extra library and **BTstack**, the Bluetooth stack
 it runs on, is free for **non-commercial use only**. A firmware built with it falls under that

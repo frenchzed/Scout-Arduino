@@ -9,7 +9,10 @@
 // their D-pad as the stick (8BitDo in Android mode). Controllers only send when something changes, so the
 // failsafe can't wait for messages: the Scout stops when the controller lets go or disconnects, and
 // a controller out of range or out of battery disconnects within about 2 seconds (the link supervision
-// timeout: 2 seconds for Bluetooth Classic, BTstack's 0.72 seconds for Bluetooth LE).
+// timeout).
+//
+// Bluetooth Classic controllers only. Bluetooth LE is off, as its memory is needed by Wi-Fi and the camera: with
+// both on, the camera left about 7 KB of internal memory, and the page took 1 to 2 seconds to load.
 //
 // Off by default. To build them in, make the library (see the README), then set CONTROLLERS to 1 in
 // local_config.h, next to this file, which git ignores:
@@ -35,9 +38,14 @@ extern const bool ControllersBuiltIn = CONTROLLERS; // extern: used by app_serve
 void controllerDrive(bool up, bool down, bool left, bool right); // app_server.cpp
 void controllerDisconnected();
 
-// Keep the Bluetooth controller's memory: the core frees it at boot unless a library says it's used
+// The core frees the Bluetooth controller's memory at boot for what isn't used: Bluetooth LE's (14 KB with the
+// Classic-only mode set by make_library.py).
 bool btClassicInUse() { return true; }
-bool bleInUse() { return true; }
+bool bleInUse() { return false; }
+
+// Smaller stacks than the core's 8 KB, for the same reason. The loop used under 2 KB, the Bluetooth task under 3 KB,
+// even while pairing.
+SET_LOOP_TASK_STACK_SIZE(4096);
 
 static const uint32_t PairingTime = 60000;       // How long "Pair" scans for, in milliseconds
 static const uint16_t SupervisionTimeout = 3200; // Link loss detection, in 0.625 ms units: 2 seconds
@@ -323,7 +331,7 @@ void startControllers()
         pairedCount = prefs.getBytes("controllers", paired, sizeof(paired)) / sizeof(bd_addr_t);
     }
     // On core 0 like the Bluetooth controller, at the web server's priority
-    if (xTaskCreatePinnedToCore(bluetoothTask, "bluetooth", 8192, NULL, 5, NULL, 0) != pdPASS) {
+    if (xTaskCreatePinnedToCore(bluetoothTask, "bluetooth", 6144, NULL, 5, NULL, 0) != pdPASS) {
         Serial.println("Controllers: couldn't start Bluetooth");
     }
 }

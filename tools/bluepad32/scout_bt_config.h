@@ -6,5 +6,5 @@
 #define CONFIG_BLUEPAD32_MAX_DEVICES 2         // Controllers connected at once. The core's controller allows 2.
 #define CONFIG_BLUEPAD32_GAP_SECURITY 1        // Needed by some controllers, e.g. the Switch Pro
 #define CONFIG_BLUEPAD32_LOG_LEVEL 1           // Errors only: Bluepad32 is very talkative
-#define CONFIG_BLUEPAD32_ENABLE_BLE_BY_DEFAULT 1
+// No CONFIG_BLUEPAD32_ENABLE_BLE_BY_DEFAULT: Bluetooth Classic controllers only (see gamepad.cpp)
 #define CONFIG_BLUEPAD32_MAX_ALLOWLIST 4
