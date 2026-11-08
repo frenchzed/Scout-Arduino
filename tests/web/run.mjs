@@ -203,7 +203,7 @@ const tests = {
                           rotated: stream.style.transform})`);
     check('sliders show the saved settings', ui.speed === '5' && ui.trim === '-100' && ui.flash === '50' && ui.quality === '20' &&
           ui.framesize === '3', ui);
-    check('the saved rotation (270) is applied, the page doing the last 90', ui.rotated === 'rotate(90deg)', ui.rotated);
+    check('the saved rotation (270) is applied, the page doing the last 90', ui.rotated === 'rotate(90deg) scale(0.75)', ui.rotated);
     check('the video starts, on the page\'s address', (await E(`stream.src`)) === (await E(`location.origin`)) + '/stream?token=' + scout.token);
     await E(`speed.value = 2; speed.dispatchEvent(new Event('change'))`);
     await E(`rotate.click()`);
@@ -287,6 +287,30 @@ const tests = {
     await sleep(400);
     await key('keyUp', 'ArrowUp', 38);
     check('arrows in a text field don\'t drive', scout.cars().length === 0, scout.cars());
+    noExceptions();
+  },
+
+  async touch() {
+    await load();
+    const centre = id => E(`(r => ({x: r.x + r.width / 2, y: r.y + r.height / 2}))(${id}.getBoundingClientRect())`);
+    const touch = (type, p) => cdp('Input.dispatchTouchEvent', {type, touchPoints: p ? [p] : []});
+    await E(`forward.scrollIntoView()`);
+    const f = await centre('forward');
+    await touch('touchStart', f);
+    await sleep(300);
+    check('a held button shows it', await E(`forward.classList.contains('held')`));
+    await sleep(1000);
+    await touch('touchEnd');
+    await sleep(300);
+    check('holding Forward drives, lifting the finger stops', JSON.stringify(scout.cars()) === '[1,1,5]', scout.cars());
+    check('and it no longer shows held', !(await E(`forward.classList.contains('held')`)));
+    scout.log = [];
+    await E(`turnleft.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))`);
+    await sleep(300);
+    await E(`turnleft.dispatchEvent(new PointerEvent('pointercancel', {bubbles: true}))`);
+    await sleep(300);
+    check('a touch the browser takes over stops too', JSON.stringify(scout.cars()) === '[3,5]', scout.cars());
+    check('a long press opens no menu', !(await E(`turnright.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}))`)));
     noExceptions();
   },
 

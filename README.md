@@ -181,7 +181,8 @@ over Wi-Fi.
 2. Connect your phone or laptop to the Wi-Fi network **`Scout32`**.
 3. Open **http://192.168.4.1** in a browser. If the rover joined your network instead (see
    [Wi-Fi](#wi-fi)), use its address on that network.
-4. Drive with the **arrow keys**, or hold the on-screen **Forward / Back / Left / Right** buttons.
+4. Drive with the **arrow keys**, or hold the on-screen arrow buttons: forward and back under your
+   left thumb, left and right under your right one. Held sideways, a phone shows the video between them.
    With a firmware built for them, a [Bluetooth controller](#bluetooth-controllers) works too.
 
 The page also has these controls:
@@ -191,9 +192,10 @@ The page also has these controls:
 | Speed | Motor speed, from 0 to 8 |
 | Trim | Corrects drift if one track is faster than the other |
 | Lights | Headlight (flash LED) brightness, off by default |
-| Quality / Resolution | JPEG quality and frame size of the video |
-| Rotate Cam | Rotates the video by 90° to match how the camera is mounted. The camera itself does the 180° turn, so snapshots come out the right way up at 0° and 180° |
-| Picture section | Brightness, contrast and saturation, and Mirror to swap left and right |
+| Picture → Quality / Resolution | JPEG quality and frame size of the video |
+| Picture → Brightness / Contrast / Saturation | The camera's picture settings |
+| Picture → Mirror | Swaps left and right |
+| Picture → Rotate | Rotates the video by 90° to match how the camera is mounted. The camera itself does the 180° turn, so snapshots come out the right way up at 0° and 180° |
 
 The rover saves these settings as soon as you change them and restores them when it boots, so they
 survive a reboot or a battery change. Uploading new firmware keeps them. To reset them to the

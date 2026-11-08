@@ -1,97 +1,102 @@
 <!doctype html>
 <html>
-    <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=400,user-scalable=no">
-        <title>PilotHobbies Scout32 Control</title>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+    <meta name="theme-color" content="#16141c">
+    <title>PilotHobbies Scout32 Control</title>
     <link rel="icon" href="favicon.png">
     <link rel="stylesheet" href="style.css">
-    </head>
-    <body>
-       <section id="main">
-    <img id="banner" src="banner.png" alt="Pilot Hobbies Scout32">
-     <figure>
-      <div id="stream-container" class="image-container">
-      <img width="400px" height="400px" id="stream" src="">
-      <div id="nocam">Camera not available.<br>Check the camera ribbon cable and restart the Scout.</div>
+  </head>
+  <body>
+    <header><img id="banner" src="banner.png" alt="Pilot Hobbies Scout32"></header>
+    <!-- Video and driving buttons: Forward and Backward under the left thumb, Left and Right under the right one.
+         Holding a button acts like holding the arrow key, see app.js. -->
+    <main id="drive">
+      <div id="video" class="video">
+        <img id="stream" src="" alt="">
+        <div id="nocam">Camera not available.<br>Check the camera ribbon cable and restart the Scout.</div>
       </div>
-    </figure>
-      <section id="buttons">
-        <table>
-        <tr><td align="center"><button id="forward" onpointerdown="document.dispatchEvent(fwdpress);" onpointerup="document.dispatchEvent(fwdrelease);" onpointerleave="document.dispatchEvent(fwdrelease);">Forward</button></td><td align="center" rowspan="2"><button class="lr" id="turnleft" onpointerdown="document.dispatchEvent(leftpress);" onpointerup="document.dispatchEvent(leftrelease);" onpointerleave="document.dispatchEvent(leftrelease);">Left</button></td><td align="center" rowspan="2"><button class="lr" id="turnright" onpointerdown="document.dispatchEvent(rightpress);" onpointerup="document.dispatchEvent(rightrelease);" onpointerleave="document.dispatchEvent(rightrelease);">Right</button></td></tr>
-        <tr><td align="center"><button id="backward"  onpointerdown="document.dispatchEvent(backpress);" onpointerup="document.dispatchEvent(backrelease);" onpointerleave="document.dispatchEvent(backrelease);">Backward</button></td></tr>
-        <tr><td align="center">Speed</td><td align="center" colspan="2"><input type="range" id="speed" min="0" max="8" value="8" onchange="control('speed', this.value);"></td></tr>
-        <tr><td align="center">Trim</td><td align="center" colspan="2"><input type="range" id="trim" min="-1024" max="1024" value="0" onchange="control('trim', this.value);"></td></tr>
-        <tr><td align="center">Lights</td><td align="center" colspan="2"><input type="range" id="flash" min="0" max="255" value="0" onchange="control('flash', this.value);"></td></tr>
-        <tr><td align="center">Quality</td><td align="center" colspan="2"><input type="range" id="quality" min="10" max="63" value="10" onchange="control('quality', this.value);"></td></tr>
-        <tr><td align="center">Resolution</td><td align="center" colspan="2"><input type="range" id="framesize" min="0" max="6" value="5" onchange="control('framesize', this.value);"></td></tr>
-        <tr><td align="center">Rotation</td><td align="center" colspan="2"><input type="button" value="Rotate Cam" id="rotate" onclick="rotateImg()"></td></tr>
-        </table>
-      </section>
-      <details id="picturebox" class="panel"> <!-- Hidden without a camera -->
-        <summary>Picture</summary>
-        <label>Brightness <input type="range" id="brightness" min="-2" max="2" value="0" onchange="control('brightness', this.value);"></label>
-        <label>Contrast <input type="range" id="contrast" min="-2" max="2" value="1" onchange="control('contrast', this.value);"></label>
-        <label>Saturation <input type="range" id="saturation" min="-2" max="2" value="1" onchange="control('saturation', this.value);"></label>
-        <label>Mirror <input type="checkbox" id="mirror" onchange="control('mirror', this.checked ? 1 : 0);"></label>
-        <p>Mirror swaps left and right. With Rotate Cam, it fits any way the camera is mounted.</p>
-      </details>
-      <details id="healthbox" class="panel">
-        <summary>Status</summary>
-        <div id="tiles"></div>
-        <p id="health"></p>
-      </details>
-      <details id="wifibox" class="panel">
-        <summary>Wi-Fi</summary>
-        <p id="wifistate"></p>
-        <h4>Join a network</h4>
-        <p>At startup, the Scout joins this network. If it can't, it starts its own network as usual.</p>
-        <label>Network <input id="ssid" maxlength="32" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
-        <label>Password <input id="pass" type="password" maxlength="64"></label>
-        <button onclick="joinNetwork()">Join</button><button onclick="forgetNetwork()">Forget</button>
-        <h4>The Scout's own network</h4>
-        <p>Its password, at least 8 characters. Leave it empty for an open network.
-           On an open network, what you type here, including your network's password, can be read by anyone nearby:
-           set this password first.</p>
-        <label>Password <input id="appass" type="password" maxlength="63"></label>
-        <button onclick="setApPassword()">Set</button>
-        <p>Saving restarts the Scout. To reset these, upload the firmware with "Erase All Flash" enabled.</p>
-        <p id="wifimsg" class="message"></p>
-      </details>
-      <details id="pagepassbox" class="panel">
-        <summary>Page password</summary>
-        <p id="pagepassstate"></p>
-        <p>The browser asks for it when loading this page, which everything else needs. Any user name works.
-           At least 8 characters, leave it empty to stop asking. To reset it, upload the firmware with
-           "Erase All Flash" enabled.</p>
-        <label>Password <input id="pagepass" type="password" maxlength="63"></label>
-        <button onclick="setPagePassword()">Set</button>
-        <p id="pagepassmsg" class="message"></p>
-      </details>
-      <details id="controllerbox" class="panel" hidden> <!-- Shown if the firmware has controllers -->
-        <summary>Controllers</summary>
-        <p id="controllerstate"></p>
-        <p>Bluetooth game controllers drive the Scout with their D-pad or left stick. To pair one, press Pair,
-           then put the controller in pairing mode within 60 seconds. Paired controllers reconnect by themselves
-           when turned on, others are turned away.</p>
-        <button onclick="pairController()">Pair</button><button onclick="forgetControllers()">Forget all</button>
-        <p id="controllermsg" class="message"></p>
-      </details>
-      <details id="fwbox" class="panel">
-        <summary>Firmware update</summary>
-        <p>Choose the firmware file (Scout32MX1508.ino.bin) and enter the update password, from ota_password.h.
-           The Scout stops and restarts. If this page can't load once it's back, the previous firmware comes back
-           within 5 minutes.</p>
-        <label>Firmware <input id="fwfile" type="file" accept=".bin"></label>
-        <label>Password <input id="fwpass" type="password"></label>
-        <button onclick="updateFirmware()">Update</button>
-        <p id="fwmsg" class="message"></p>
-      </details>
+      <div class="pad" id="padfb">
+        <button id="forward" aria-label="Forward">&#9650;</button>
+        <button id="backward" aria-label="Backward">&#9660;</button>
+      </div>
+      <div class="pad" id="padlr">
+        <button id="turnleft" aria-label="Left">&#9664;</button>
+        <button id="turnright" aria-label="Right">&#9654;</button>
+      </div>
+    </main>
+    <section id="sliders" class="card">
+      <label>Speed <input type="range" id="speed" min="0" max="8" value="8" onchange="control('speed', this.value);"></label>
+      <label>Trim <input type="range" id="trim" min="-1024" max="1024" value="0" onchange="control('trim', this.value);"></label>
+      <label>Lights <input type="range" id="flash" min="0" max="255" value="0" onchange="control('flash', this.value);"></label>
     </section>
+    <details id="picturebox" class="card"> <!-- Hidden without a camera -->
+      <summary>Picture</summary>
+      <label>Quality <input type="range" id="quality" min="10" max="63" value="10" onchange="control('quality', this.value);"></label>
+      <label>Resolution <input type="range" id="framesize" min="0" max="6" value="5" onchange="control('framesize', this.value);"></label>
+      <label>Brightness <input type="range" id="brightness" min="-2" max="2" value="0" onchange="control('brightness', this.value);"></label>
+      <label>Contrast <input type="range" id="contrast" min="-2" max="2" value="1" onchange="control('contrast', this.value);"></label>
+      <label>Saturation <input type="range" id="saturation" min="-2" max="2" value="1" onchange="control('saturation', this.value);"></label>
+      <label>Mirror <input type="checkbox" id="mirror" onchange="control('mirror', this.checked ? 1 : 0);"></label>
+      <p>Lower quality and resolution give a smoother video. Rotate and Mirror fit any way the camera is mounted.</p>
+      <button id="rotate" onclick="rotateImg()">Rotate</button>
+    </details>
+    <details id="healthbox" class="card">
+      <summary>Status</summary>
+      <div id="tiles"></div>
+      <p id="health"></p>
+    </details>
+    <details id="wifibox" class="card">
+      <summary>Wi-Fi</summary>
+      <p id="wifistate"></p>
+      <h4>Join a network</h4>
+      <p>At startup, the Scout joins this network. If it can't, it starts its own network as usual.</p>
+      <label>Network <input id="ssid" maxlength="32" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+      <label>Password <input id="pass" type="password" maxlength="64"></label>
+      <button onclick="joinNetwork()">Join</button><button onclick="forgetNetwork()">Forget</button>
+      <h4>The Scout's own network</h4>
+      <p>Its password, at least 8 characters. Leave it empty for an open network.
+         On an open network, what you type here, including your network's password, can be read by anyone nearby:
+         set this password first.</p>
+      <label>Password <input id="appass" type="password" maxlength="63"></label>
+      <button onclick="setApPassword()">Set</button>
+      <p>Saving restarts the Scout. To reset these, upload the firmware with "Erase All Flash" enabled.</p>
+      <p id="wifimsg" class="message"></p>
+    </details>
+    <details id="pagepassbox" class="card">
+      <summary>Page password</summary>
+      <p id="pagepassstate"></p>
+      <p>The browser asks for it when loading this page, which everything else needs. Any user name works.
+         At least 8 characters, leave it empty to stop asking. To reset it, upload the firmware with
+         "Erase All Flash" enabled.</p>
+      <label>Password <input id="pagepass" type="password" maxlength="63"></label>
+      <button onclick="setPagePassword()">Set</button>
+      <p id="pagepassmsg" class="message"></p>
+    </details>
+    <details id="controllerbox" class="card" hidden> <!-- Shown if the firmware has controllers -->
+      <summary>Controllers</summary>
+      <p id="controllerstate"></p>
+      <p>Bluetooth game controllers drive the Scout with their D-pad or left stick. To pair one, press Pair,
+         then put the controller in pairing mode within 60 seconds. Paired controllers reconnect by themselves
+         when turned on, others are turned away.</p>
+      <button onclick="pairController()">Pair</button><button onclick="forgetControllers()">Forget all</button>
+      <p id="controllermsg" class="message"></p>
+    </details>
+    <details id="fwbox" class="card">
+      <summary>Firmware update</summary>
+      <p>Choose the firmware file (Scout32MX1508.ino.bin) and enter the update password, from ota_password.h.
+         The Scout stops and restarts. If this page can't load once it's back, the previous firmware comes back
+         within 5 minutes.</p>
+      <label>Firmware <input id="fwfile" type="file" accept=".bin"></label>
+      <label>Password <input id="fwpass" type="password"></label>
+      <button onclick="updateFirmware()">Update</button>
+      <p id="fwmsg" class="message"></p>
+    </details>
     <script>
     //Access token, filled in by the Scout when it serves this page. Every request needs it.
     var token = '%TOKEN%';
     </script>
     <script src="app.js"></script>
-    </body>
+  </body>
 </html>

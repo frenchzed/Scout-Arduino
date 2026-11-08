@@ -51,6 +51,8 @@ Updates since 2.3
 - The headlight is off by default instead of dimly lit, to save power.
 - Picture settings on the page: brightness, contrast, saturation and mirror, saved with the others.
 - The camera turns the picture by 180 degrees itself, so snapshots come out the right way up too.
+- Page redesigned for phones: dark, video first, a layout for holding the phone sideways, touch buttons that
+  don't select text or open menus, and the camera settings together in the Picture section.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.

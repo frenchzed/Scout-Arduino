@@ -97,7 +97,7 @@ function drawGraph(canvas, values){
   if (values.length < 2) {return;}
   var lo = Math.min.apply(null, values), hi = Math.max.apply(null, values);
   if (hi - lo < 1) {lo -= 0.5; hi += 0.5;}
-  c.strokeStyle = '#734CA7'; c.lineWidth = 2 * ratio; c.beginPath();
+  c.strokeStyle = '#9a78d2'; c.lineWidth = 2 * ratio; c.beginPath();
   values.forEach(function(v, i){
     var x = w - (values.length - 1 - i) * w / 119, y = h - ratio - (v - lo) / (hi - lo) * (h - 2 * ratio);
     if (i) {c.lineTo(x, y);} else {c.moveTo(x, y);}
@@ -208,10 +208,10 @@ function updateFirmware(){
   x.send(file);
 }
 //Camera rotation, in quarter turns. The Scout saves it with the other settings, and its camera does the 180 degree
-//part: the page only turns the video by the remaining 90, when there is one.
+//part: the page only turns the video by the remaining 90, when there is one, shrunk to fit the 4:3 frame.
 var rotation = 0;
 function showRotation() {
-  source.style.transform = `rotate(${rotation % 180}deg)`;
+  source.style.transform = (rotation % 180) ? 'rotate(90deg) scale(0.75)' : 'rotate(0deg)';
 }
 function rotateImg() {
   rotation += 90;
@@ -255,6 +255,17 @@ var leftpress = new KeyboardEvent('keydown', {'keyCode':37, 'which':37});
 var leftrelease = new KeyboardEvent('keyup', {'keyCode':37, 'which':37});
 var rightpress = new KeyboardEvent('keydown', {'keyCode':39, 'which':39});
 var rightrelease = new KeyboardEvent('keyup', {'keyCode':39, 'which':39});
+//On-screen buttons: holding one acts like holding its arrow key. Pointer events cover touch, pen and mouse. Lifting the
+//finger, sliding off, or the browser taking the touch over (pointercancel) releases it. A long press opens no menu.
+[['forward', fwdpress, fwdrelease], ['backward', backpress, backrelease],
+ ['turnleft', leftpress, leftrelease], ['turnright', rightpress, rightrelease]].forEach(function(b){
+  var el = document.getElementById(b[0]);
+  el.addEventListener('pointerdown', function(e){ e.preventDefault(); el.classList.add('held'); document.dispatchEvent(b[1]); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(function(type){
+    el.addEventListener(type, function(){ el.classList.remove('held'); document.dispatchEvent(b[2]); });
+  });
+  el.addEventListener('contextmenu', function(e){ e.preventDefault(); });
+});
 //Keypress Events
  //Not while typing in a text field, where the arrow keys move the cursor
  function typing(e){ return (e.target.tagName === 'INPUT') && (e.target.type === 'text' || e.target.type === 'password'); }
