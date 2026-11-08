@@ -96,13 +96,27 @@ static bool checkToken(httpd_req_t *req){
     return false;
 }
 
+int64_t cameraWake(); // Scout32MX1508.ino: the camera sleeps while unused, call these around any use
+void cameraDone();
+
+// A frame taken since the camera woke up: frames from before it slept can still be waiting in its buffers.
+static camera_fb_t *freshFrame(int64_t since){
+    for (int i = 0; i < 4; i++) {
+        camera_fb_t *fb = esp_camera_fb_get();
+        if (!fb || (int64_t)fb->timestamp.tv_sec * 1000000 + fb->timestamp.tv_usec >= since) return fb;
+        esp_camera_fb_return(fb);
+    }
+    return esp_camera_fb_get();
+}
+
 static esp_err_t capture_handler(httpd_req_t *req){
     if (!checkToken(req)) return ESP_FAIL;
     camera_fb_t * fb = NULL;
     esp_err_t res = ESP_OK;
 
-    fb = esp_camera_fb_get();
+    fb = freshFrame(cameraWake());
     if (!fb) {
+        cameraDone();
         Serial.println("Camera capture failed");
         httpd_resp_send_500(req);
         return ESP_FAIL;
@@ -115,6 +129,7 @@ static esp_err_t capture_handler(httpd_req_t *req){
     // memory for the encoder's tables.
     res = httpd_resp_send(req, (const char *)fb->buf, fb->len);
     esp_camera_fb_return(fb);
+    cameraDone();
     return res;
 }
 
@@ -140,11 +155,13 @@ static esp_err_t stream_handler(httpd_req_t *req){
         return res;
     }
 
+    int64_t woke = cameraWake();
     while(true){
-        fb = esp_camera_fb_get(); // Always JPEG, see capture_handler()
+        fb = freshFrame(woke); // Always JPEG, see capture_handler()
         if (!fb) {
             Serial.println("Camera capture failed");
-            return ESP_FAIL;
+            res = ESP_FAIL;
+            break;
         }
         size_t hlen = snprintf(part_buf, sizeof(part_buf), _STREAM_PART, fb->len);
         res = httpd_resp_send_chunk(req, part_buf, hlen);
@@ -160,9 +177,11 @@ static esp_err_t stream_handler(httpd_req_t *req){
         }
         esp_camera_fb_return(fb);
         if(res != ESP_OK){
-            return res;
+            break;
         }
     }
+    cameraDone();
+    return res;
 }
 
 // Control Handling from Server
@@ -224,13 +243,14 @@ static int applySetting(const char *variable, int &val)
     {
         val = constrain(val, 0, FrameSizeCount - 1);
         if(!s) res = -1; // No camera
-        else if(s->pixformat == PIXFORMAT_JPEG) res = s->set_framesize(s, FrameSizes[val]);
+        else if(s->pixformat == PIXFORMAT_JPEG) { cameraWake(); res = s->set_framesize(s, FrameSizes[val]); cameraDone(); }
     }
     else if(!strcmp(variable, "quality")) 
     {
       if      (val > 63) val = 63;   // Same range as the web UI slider. Lower is better quality but larger frames.
       else if (val < 10) val = 10;
-      res = s ? s->set_quality(s, val) : -1; // -1: no camera
+      if (s) { cameraWake(); res = s->set_quality(s, val); cameraDone(); } // Woken for the write, rather than writing to a powered-down sensor
+      else res = -1; // No camera
     }
     else if(!strcmp(variable, "flash")) 
     {

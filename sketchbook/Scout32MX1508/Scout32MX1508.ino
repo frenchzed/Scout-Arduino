@@ -46,6 +46,7 @@ Updates since 2.3
 - Memory requests of 64 bytes and more go to PSRAM, leaving more internal memory to Wi-Fi.
 - No conversion of non-JPEG frames (the camera always sends JPEG), which frees 8 KB of internal memory.
 - Controllers: one connected at a time instead of two, which frees 5.6 KB of internal memory.
+- The camera sleeps (its clock stopped) when nobody has watched for 10 seconds, to save power.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
@@ -81,6 +82,9 @@ int maxconnection = 1; // Only allow one at a time
 #include "esp_wifi.h"
 #include "esp_camera.h"
 #include "esp_heap_caps.h"
+#include "driver/ledc.h"
+#include "esp_timer.h"
+#include <mutex>
 #include "soc/soc.h"
 #include "soc/rtc_cntl_reg.h"
 
@@ -212,6 +216,47 @@ void startWiFi()
   esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20); // A 20 MHz channel overlaps fewer neighbouring networks than 40 MHz
 }
 
+// The camera sleeps while nobody watches, to save power: its clock stopped, which stops the sensor's output, the
+// capture and its interrupts. Its buffers stay allocated, so waking it up can't fail for lack of memory, and the
+// first frame comes within about 0.2 s. Not powered down through its PWDN pin: it then sent no more frames once
+// woken, it would need setting up again. Anything using the camera calls cameraWake() first and cameraDone() after.
+// It goes back to sleep CameraIdleMs after the last use, from loop(). Settings are kept while it sleeps.
+static const unsigned long CameraIdleMs = 10000;
+static std::mutex cameraLock;
+static bool cameraAwake = true; // esp_camera_init() starts it
+static int cameraUsers = 0;
+static unsigned long cameraLastUse = 0;
+static int64_t cameraWokeUs = 0;
+
+// Returns when it woke (esp_timer_get_time()): frames taken before that were taken before it slept.
+int64_t cameraWake()
+{
+  std::lock_guard<std::mutex> lock(cameraLock);
+  cameraUsers++;
+  if (!cameraAwake && esp_camera_sensor_get()) {
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, 1); // The clock: duty 1 of 2 (1-bit resolution)
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
+    cameraAwake = true;
+    cameraWokeUs = esp_timer_get_time();
+  }
+  return cameraWokeUs;
+}
+
+void cameraDone()
+{
+  std::lock_guard<std::mutex> lock(cameraLock);
+  cameraUsers--;
+  cameraLastUse = millis();
+}
+
+static void cameraIdleCheck()
+{
+  std::lock_guard<std::mutex> lock(cameraLock);
+  if (!cameraAwake || cameraUsers > 0 || millis() - cameraLastUse < CameraIdleMs || !esp_camera_sensor_get()) return;
+  ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, 0);
+  cameraAwake = false;
+}
+
 void setup() 
 {
   // 80 MHz, the lowest the Wi-Fi works at, saves power: the CPU is mostly idle (a few % load). It replaces the
@@ -315,5 +360,6 @@ void setup()
 void loop() {
   checkFailsafe(); // Stop the motors if the web page stopped sending commands
   sampleStats(); // Live stats for the web page's Status section
+  cameraIdleCheck(); // Puts the camera to sleep once nobody watches
   delay(500);
 }

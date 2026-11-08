@@ -34,6 +34,7 @@ static int sq(sensor_t*s,int q){s->status.quality=q;return 0;}
 sensor_t cam; bool haveCam=true;
 sensor_t *esp_camera_sensor_get(){return haveCam?&cam:NULL;}
 camera_fb_t *esp_camera_fb_get(){return NULL;} void esp_camera_fb_return(camera_fb_t*){}
+int camWakes=0, camDones=0; int64_t cameraWake(){camWakes++; return 0;} void cameraDone(){camDones++;}
 #include "idf_query.inc"
 size_t httpd_req_get_url_query_len(httpd_req_t*r){return r->query.size();}
 esp_err_t httpd_req_get_url_query_str(httpd_req_t*r,char*b,size_t n){ if(r->query.empty()) return ESP_ERR_NOT_FOUND; snprintf(b,n,"%s",r->query.c_str()); return r->query.size()>=n?ESP_ERR_HTTPD_RESULT_TRUNC:ESP_OK;}
@@ -101,6 +102,9 @@ int main(){
   ctl("quality","40"); CHECK(nvs["quality"]==40 && cam.status.quality==40);
   ctl("framesize","99"); CHECK(nvs["framesize"]==6 && cam.status.framesize==FRAMESIZE_CIF);
   ctl("framesize","2"); CHECK(nvs["framesize"]==2 && cam.status.framesize==FRAMESIZE_QCIF);
+  CHECK(camWakes==camDones && camWakes>0); // The camera woken for each camera setting, and let go
+  { int w=camWakes; ctl("speed","4"); CHECK(camWakes==w); ctl("speed","3"); } // Not for the others
+  { httpd_req_t r{}; r.query=std::string("token=")+token; capture_handler(&r); CHECK(r.code==500 && camWakes==camDones); } // No frame: let go too
   const char* rots[][2]={{"90","90"},{"450","90"},{"-90","270"},{"100","90"},{"360","0"},{"abc","0"},{"180","180"},{"2147483647","90"},{"-2147483648","180"}};
   for(auto&r:rots){ ctl("rotation",r[0]); CHECK(nvs["rotation"]==atoi(r[1]) && rotation==atoi(r[1])); if(rotation!=atoi(r[1])) printf("  rot %s -> %d\n",r[0],rotation);}
   ctl("rotation","180");

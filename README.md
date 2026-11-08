@@ -239,6 +239,10 @@ http:
           - url: http://192.168.1.50:81
 ```
 
+To save power, the camera sleeps when nobody has watched for 10 seconds: its clock stops. It wakes up
+when the page asks for the video or a still frame, which delays the first frame by a fraction of a
+second.
+
 The video stream is also available on its own at `http://192.168.4.1:81/stream?token=...`, and a
 single still frame at `http://192.168.4.1/capture?token=...`. The rover prints the token on the
 serial port at boot (`Access token: ...`), and it changes on every boot. If the rover reboots while
