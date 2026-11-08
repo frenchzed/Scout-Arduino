@@ -30,7 +30,7 @@ const int MotorLeftForward=12, MotorRightForward=15, MotorLeftReverse=13, MotorR
 static int sfs(sensor_t*s,framesize_t f){s->status.framesize=f;return 0;}
 static int sq(sensor_t*s,int q){s->status.quality=q;return 0;}
 static int sb(sensor_t*s,int v){s->status.brightness=v;return 0;} static int sc(sensor_t*s,int v){s->status.contrast=v;return 0;}
-static int ss(sensor_t*s,int v){s->status.saturation=v;return 0;} static int sh(sensor_t*s,int v){s->status.hmirror=v;return 0;}
+static int ss(sensor_t*s,int v){s->status.saturation=v;return 0;} static int sh(sensor_t*s,int v){s->status.hmirror=v;return 0;} static int sv(sensor_t*s,int v){s->status.vflip=v;return 0;}
 sensor_t cam; bool haveCam=true;
 sensor_t *esp_camera_sensor_get(){return haveCam?&cam:NULL;}
 // Frames the camera gives, by start time in µs (none by default), and when it last woke up
@@ -75,8 +75,8 @@ int fails=0, checks=0;
 httpd_req_t ctl(const char*var,const char*val,const char*tok=nullptr){ httpd_req_t r{}; r.query=std::string("var=")+var+"&val="+val+"&token="+(tok?tok:token); cmd_handler(&r); return r; }
 std::string status(){ httpd_req_t r{}; r.query=std::string("token=")+token; status_handler(&r); return r.body; }
 // Simulated boot: globals back to their initial values, camera as setup() leaves it, then loadSettings()
-void boot(){ speed=8*endpoint; trim=0; lights=0; rotation=0; carcommand=5; actstate=stp; settings=Preferences(); settingsOpen=false;
-  cam={PIXFORMAT_JPEG,{FRAMESIZE_QVGA,10,0,1,1,1},sfs,sq,sb,sc,ss,sh}; pins.clear(); loadSettings(); }
+void boot(){ speed=8*endpoint; trim=0; lights=0; rotation=0; mirror=0; carcommand=5; actstate=stp; settings=Preferences(); settingsOpen=false;
+  cam={PIXFORMAT_JPEG,{FRAMESIZE_QVGA,10,0,1,1,1,1},sfs,sq,sb,sc,ss,sh,sv}; pins.clear(); loadSettings(); }
 httpd_req_t post(std::string body, int timeouts=0, const char*tok=nullptr){ httpd_req_t r{}; r.query=std::string("token=")+(tok?tok:token); r.reqbody=body; r.content_len=body.size(); r.timeouts=timeouts; settings_handler(&r); return r; }
 #include <string>
 static bool jsonValid(const std::string&j){ std::string cmd="python3 -c 'import json,sys; json.loads(sys.stdin.read())' <<'XEOF'\n"+j+"\nXEOF"; return system(cmd.c_str())==0; }
@@ -123,6 +123,12 @@ int main(){
   const char* rots[][2]={{"90","90"},{"450","90"},{"-90","270"},{"100","90"},{"360","0"},{"abc","0"},{"180","180"},{"2147483647","90"},{"-2147483648","180"}};
   for(auto&r:rots){ ctl("rotation",r[0]); CHECK(nvs["rotation"]==atoi(r[1]) && rotation==atoi(r[1])); if(rotation!=atoi(r[1])) printf("  rot %s -> %d\n",r[0],rotation);}
   ctl("rotation","180");
+  // The camera does the 180 degree part: flip and mirror off, as setup() turns them on (as upstream) for 0
+  CHECK(cam.status.vflip==0 && cam.status.hmirror==1); // Mirrored: the mirror stays on
+  ctl("mirror","0"); CHECK(cam.status.vflip==0 && cam.status.hmirror==0);
+  ctl("rotation","90"); CHECK(cam.status.vflip==1 && cam.status.hmirror==1);
+  ctl("mirror","1"); CHECK(cam.status.vflip==1 && cam.status.hmirror==0);
+  ctl("rotation","180");
   int w=nvsWrites; size_t n=nvs.size();
   CHECK(ctl("car","1").code==200); CHECK(nvsWrites==w && nvs.size()==n && carcommand==1);
   CHECK(pins[12]==(uint32_t)(3*endpoint+(-8192))); // speed 3 with trim -1024 on the left
@@ -135,7 +141,8 @@ int main(){
   CHECK(nvsWrites==w); // loading doesn't write
   CHECK(speed==4*endpoint && trim==-8192 && lights==200 && rotation==180 && pins[4]==200);
   CHECK(cam.status.quality==40 && cam.status.framesize==FRAMESIZE_QCIF);
-  CHECK(cam.status.brightness==2 && cam.status.contrast==-2 && cam.status.saturation==0 && cam.status.hmirror==0);
+  CHECK(cam.status.brightness==2 && cam.status.contrast==-2 && cam.status.saturation==0);
+  CHECK(cam.status.vflip==0 && cam.status.hmirror==1); // Rotation 180 and mirrored
   CHECK(pins.count(12)==0); // motors not started by speed/trim
   printf("%s\n",status().c_str());
   CHECK(noHealth(status())=="{\"camera\":1,\"framesize\":2,\"quality\":40,\"brightness\":2,\"contrast\":-2,\"saturation\":0,\"mirror\":1,\"speed\":4,\"trim\":-1024,\"rotation\":180,\"wifi\":\"ap\",\"ssid\":\"\",\"apName\":\"Scout32\",\"hostname\":\"Scout32\",\"appassSet\":0,\"pagepassSet\":0,\"firmware\":\"fedcba9876543210\",\"controllers\":[],\"pairing\":0,\"flash\":200}");

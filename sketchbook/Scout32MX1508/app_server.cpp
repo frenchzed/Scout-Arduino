@@ -234,7 +234,22 @@ static const char* const SettingNames[] = {"speed", "trim", "flash", "quality", 
                                            "brightness", "contrast", "saturation", "mirror"};
 static Preferences settings;
 static bool settingsOpen = false;
-int rotation = 0; // Video rotation in degrees: 0, 90, 180 or 270. Only the page uses it, to rotate the image.
+int rotation = 0; // Video rotation in degrees: 0, 90, 180 or 270
+static int mirror = 0; // 1 to swap left and right
+
+// The camera's orientation. The sensor can only flip and mirror, which together turn the picture by 180 degrees, so
+// it does that part of the rotation, and the page turns the video by the remaining 90 when there is one. Snapshots
+// then come out the right way up at 0 and 180. setup() turns on the sensor's flip and mirror as upstream did: that's
+// rotation 0. Returns the sensor's result, or -1 without a camera.
+static int applyOrientation(sensor_t *s)
+{
+    if (!s) return -1;
+    bool upright = rotation < 180;
+    cameraWake(); // Woken for the writes, rather than writing to a stopped sensor
+    int res = s->set_vflip(s, upright) | s->set_hmirror(s, upright != (bool)mirror);
+    cameraDone();
+    return res;
+}
 
 // Applies one setting, clamped to its range. val is updated to the clamped value, which is what gets saved.
 // Returns 0, or -1 if the variable is unknown or needs the camera and there is none. Call with motorLock held.
@@ -268,10 +283,8 @@ static int applySetting(const char *variable, int &val)
     }
     else if(!strcmp(variable, "mirror"))
     {
-      val = val ? 1 : 0;
-      // Mirrors left and right. setup() turns on the sensor's mirror (and flip) by default, so mirroring the picture
-      // turns the sensor's mirror off. With the page's rotation, this covers every way the camera can be mounted.
-      if (s) { cameraWake(); res = s->set_hmirror(s, !val); cameraDone(); }
+      val = val ? 1 : 0; // With the rotation, this covers every way the camera can be mounted
+      if (s) { mirror = val; res = applyOrientation(s); }
       else res = -1; // No camera
     }
     else if(!strcmp(variable, "flash")) 
@@ -299,6 +312,7 @@ static int applySetting(const char *variable, int &val)
     {
       val = (val % 360 + 360) % 360 / 90 * 90; // Whole quarter turns, -90 is 270
       rotation = val;
+      applyOrientation(s); // Saved even without a camera, the page still turns the video by 90
     }
     else 
     { 
@@ -855,7 +869,7 @@ static esp_err_t status_handler(httpd_req_t *req){
       p+=sprintf(p, "\"quality\":%u,", s->status.quality);
       p+=sprintf(p, "\"brightness\":%d,\"contrast\":%d,\"saturation\":%d,", s->status.brightness, s->status.contrast,
                  s->status.saturation);
-      p+=sprintf(p, "\"mirror\":%d,", s->status.hmirror ? 0 : 1); // See applySetting()
+      p+=sprintf(p, "\"mirror\":%d,", mirror);
     }
     p+=sprintf(p, "\"speed\":%d,", speed / endpoint);
     p+=sprintf(p, "\"trim\":%d,", trim / 8);

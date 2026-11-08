@@ -203,7 +203,7 @@ const tests = {
                           rotated: stream.style.transform})`);
     check('sliders show the saved settings', ui.speed === '5' && ui.trim === '-100' && ui.flash === '50' && ui.quality === '20' &&
           ui.framesize === '3', ui);
-    check('the saved rotation is applied', ui.rotated === 'rotate(270deg)', ui.rotated);
+    check('the saved rotation (270) is applied, the page doing the last 90', ui.rotated === 'rotate(90deg)', ui.rotated);
     check('the video starts, on the page\'s address', (await E(`stream.src`)) === (await E(`location.origin`)) + '/stream?token=' + scout.token);
     await E(`speed.value = 2; speed.dispatchEvent(new Event('change'))`);
     await E(`rotate.click()`);
@@ -216,6 +216,10 @@ const tests = {
     check('changing them is sent', scout.requests(/var=brightness&val=2$/).length === 1 && scout.requests(/var=mirror&val=0$/).length === 1,
           scout.log);
     check('rotating sends the new rotation', scout.state.rotation === 0 && (await E(`stream.style.transform`)) === 'rotate(0deg)');
+    await E(`rotate.click(); rotate.click()`);
+    await sleep(300);
+    check('at 180, the page doesn\'t turn the video, the camera does', scout.state.rotation === 180 &&
+          (await E(`stream.style.transform`)) === 'rotate(0deg)');
     noExceptions();
   },
 

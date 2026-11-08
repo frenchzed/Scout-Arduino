@@ -50,6 +50,7 @@ Updates since 2.3
 - The page stops the video while it's hidden, so the camera can sleep.
 - The headlight is off by default instead of dimly lit, to save power.
 - Picture settings on the page: brightness, contrast, saturation and mirror, saved with the others.
+- The camera turns the picture by 180 degrees itself, so snapshots come out the right way up too.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
@@ -325,8 +326,8 @@ void setup()
     //drop down frame size for higher initial frame rate
     sensor_t * s = esp_camera_sensor_get();
     s->set_framesize(s, FRAMESIZE_QVGA);
-    // Flipped and mirrored, as upstream: together a 180 degree turn. The mirror, brightness, contrast and saturation
-    // are the defaults for the page's Picture settings, which the saved ones override.
+    // Flipped and mirrored, as upstream: that's rotation 0 for applyOrientation(), which applies the saved rotation and
+    // mirror. Brightness, contrast and saturation are the defaults for the page's Picture settings.
     s->set_vflip(s, 1);
     s->set_hmirror(s, 1);
     s->set_brightness(s, 0);     // -2 to 2

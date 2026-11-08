@@ -192,7 +192,7 @@ The page also has these controls:
 | Trim | Corrects drift if one track is faster than the other |
 | Lights | Headlight (flash LED) brightness, off by default |
 | Quality / Resolution | JPEG quality and frame size of the video |
-| Rotate Cam | Rotates the video by 90° to match how the camera is mounted |
+| Rotate Cam | Rotates the video by 90° to match how the camera is mounted. The camera itself does the 180° turn, so snapshots come out the right way up at 0° and 180° |
 | Picture section | Brightness, contrast and saturation, and Mirror to swap left and right |
 
 The rover saves these settings as soon as you change them and restores them when it boots, so they

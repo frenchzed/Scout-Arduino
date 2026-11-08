@@ -207,10 +207,11 @@ function updateFirmware(){
   msg.textContent = 'Uploading...';
   x.send(file);
 }
-//Camera Rotation Fix. The Scout saves the rotation with the other settings.
+//Camera rotation, in quarter turns. The Scout saves it with the other settings, and its camera does the 180 degree
+//part: the page only turns the video by the remaining 90, when there is one.
 var rotation = 0;
 function showRotation() {
-  source.style.transform = `rotate(${rotation}deg)`;
+  source.style.transform = `rotate(${rotation % 180}deg)`;
 }
 function rotateImg() {
   rotation += 90;
