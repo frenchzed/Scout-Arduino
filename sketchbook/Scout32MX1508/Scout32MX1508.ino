@@ -54,6 +54,7 @@ Updates since 2.3
 - Page redesigned for phones: dark, video first, a layout for holding the phone sideways, touch buttons that
   don't select text or open menus, and the camera settings together in the Picture section.
 - Full screen button for the video and the driving buttons.
+- The page can be saved to a phone's home screen, with an icon, and opens full screen from there.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.

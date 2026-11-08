@@ -87,7 +87,7 @@ function respond(req, res, body) {
     return;
   }
   const file = path.join(WEB, u.pathname);
-  if (/^\/[\w.]+$/.test(u.pathname) && fs.existsSync(file)) return send(200, fs.readFileSync(file));
+  if (/^\/[\w.-]+$/.test(u.pathname) && fs.existsSync(file)) return send(200, fs.readFileSync(file));
   send(404);
 }
 
@@ -168,7 +168,7 @@ function cdp(method, params = {}) {
 
 // Evaluates JavaScript in the page and returns its value
 async function E(expr) {
-  const r = await cdp('Runtime.evaluate', {expression: expr, returnByValue: true});
+  const r = await cdp('Runtime.evaluate', {expression: expr, returnByValue: true, awaitPromise: true});
   if (r.result.exceptionDetails) throw new Error(`${expr}: ${r.result.exceptionDetails.exception?.description}`);
   return r.result.result.value;
 }
@@ -287,6 +287,20 @@ const tests = {
     await sleep(400);
     await key('keyUp', 'ArrowUp', 38);
     check('arrows in a text field don\'t drive', scout.cars().length === 0, scout.cars());
+    noExceptions();
+  },
+
+  async homeScreen() {
+    await load();
+    const got = await E(`(async () => {
+      const m = await (await fetch(document.querySelector('link[rel=manifest]').href)).json();
+      const icons = [...m.icons.map(i => i.src), document.querySelector('link[rel=apple-touch-icon]').getAttribute('href')];
+      const ok = await Promise.all(icons.map(async src => { const r = await fetch(src); const b = await createImageBitmap(await r.blob());
+                                                             return r.ok && b.width === b.height ? b.width : 0; }));
+      return {name: m.name, display: m.display, sizes: m.icons.map(i => i.sizes), ok};
+    })()`);
+    check('the manifest loads, and its icons are square images of their size', got.name === 'Scout32' && got.display === 'fullscreen' &&
+          JSON.stringify(got.ok) === '[192,512,180]' && JSON.stringify(got.sizes) === '["192x192","512x512"]', got);
     noExceptions();
   },
 

@@ -187,6 +187,12 @@ over Wi-Fi.
    the whole browser window).
    With a firmware built for them, a [Bluetooth controller](#bluetooth-controllers) works too.
 
+To open it like an app, without the browser around it, save it to the phone's home screen: on an
+iPhone, *Share → Add to Home Screen*; on Android, Chrome's menu → *Add to Home screen*. Android only
+installs it as an app when the page comes over HTTPS, for example through a reverse proxy (see
+below) with a certificate. At `http://192.168.4.1` it adds a shortcut that opens
+in a browser tab.
+
 The page also has these controls:
 
 | Control | What it does |
@@ -399,8 +405,9 @@ FQBN) for the check to use the real 1.9 MB limit.
 
 ## Editing the web page
 
-The page is in `web/`: `index.html`, `style.css`, `app.js` and the images. You can open `index.html`
-directly in a browser to work on the layout (the controls only work when it's served by the rover).
+The page is in `web/`: `index.html`, `style.css`, `app.js`, `manifest.json` (for the home screen)
+and the images. You can open `index.html` directly in a browser to work on the layout (the controls
+only work when it's served by the rover).
 
 The firmware doesn't read `web/` itself: `tools/pack_web.py` packs it into
 `sketchbook/Scout32MX1508/web_files.h`, which is compiled in. After changing anything in `web/`,
