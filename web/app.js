@@ -250,6 +250,11 @@ fetch(document.location.origin+'/status?token='+token).then(checkResponse).then(
 //stops sending frames nobody sees. It starts again when the page shows.
 var videoOn = false;
 function startVideo(){ videoOn = true; if (!document.hidden) {source.src = streamURL;} }
+//When the connection to the Scout breaks (the Wi-Fi dropped, or it moved to another access point), the video's
+//breaks too, and the image just stops changing. openSocket() calls this once it reconnects. A new address each time,
+//so the browser fetches it again.
+var videoRestarts = 0;
+function restartVideo(){ if (videoOn && !document.hidden) {source.src = streamURL + '&n=' + (++videoRestarts);} }
 document.addEventListener('visibilitychange', function(){
   if (!videoOn) {return;}
   if (document.hidden) {source.removeAttribute('src');} else {source.src = streamURL;}
@@ -304,18 +309,26 @@ var rightrelease = new KeyboardEvent('keyup', {'keyCode':39, 'which':39});
   //if it closes, they go to /control like the settings, which answers 403 after a restart so the page reloads.
   //It reconnects every 2 seconds. When one that opened closes, /status checks the token: after a restart the Scout
   //refuses the old one, and the page reloads instead of retrying forever.
-  var socket = null;
+  //Once one reopens after a close, the video restarts, as it broke too.
+  var socket = null, socketOpened = false;
   function openSocket(){
     var s;
     try {s = new WebSocket(document.location.origin.replace(/^http/, 'ws') + '/ws');}
     catch (e) {return;} // Not served by the Scout (the page opened as a file)
-    s.onopen = function(){ s.send('token ' + token); socket = s; };
+    s.onopen = function(){
+      s.send('token ' + token); socket = s;
+      if (socketOpened) {restartVideo();}
+      socketOpened = true;
+    };
     s.onclose = function(){
       if (socket === s) {socket = null; fetch(document.location.origin+'/status?token='+token).then(checkResponse).catch(function(e){});}
       window.setTimeout(openSocket, 2000);
     };
   }
   openSocket();
+  //A message every 2 seconds, which the Scout ignores. When the Wi-Fi drops, the connection breaks without closing,
+  //and nothing shows it until something is sent: this closes it within seconds, rather than at the next command.
+  window.setInterval(function(){ if (socket && (socket.readyState === WebSocket.OPEN)) {socket.send('ping');} }, 2000);
   //Leaving the page can keep it in the browser's back/forward cache, socket open: close it, it reconnects if the page is back
   window.addEventListener('pagehide', function(){ if (socket) {socket.close();} });
   function sendCommand(command){

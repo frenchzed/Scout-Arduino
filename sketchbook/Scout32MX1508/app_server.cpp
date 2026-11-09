@@ -428,7 +428,8 @@ void controllerDisconnected()
 }
 
 // The page sends its drive commands over a WebSocket, /ws, so they arrive in order. Its first message is
-// "token <token>" (this server doesn't let the handshake be checked), then "car <command>". Until it's open the
+// "token <token>" (this server doesn't let the handshake be checked), then "car <command>", and "ping" every 2 seconds,
+// ignored, so that it notices when the Wi-Fi dropped. Until it's open the
 // page sends them to /control like the settings. If the page that last drove closes its WebSocket while the
 // Scout moves (reloaded, tab closed), the Scout stops straight away instead of waiting for the failsafe.
 // A WebSocket with the right token gets a session context, which identifies it. The server frees it when the

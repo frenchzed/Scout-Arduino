@@ -58,6 +58,7 @@ Updates since 2.3
 - The page can be saved to a phone's home screen, with an icon, and opens full screen from there.
 - The video stream plays in VLC: it starts with a boundary, before the first frame.
 - Joins the strongest access point of the network, not the first one found.
+- The page restarts the video after the Wi-Fi drops.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.

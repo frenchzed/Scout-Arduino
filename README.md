@@ -253,7 +253,8 @@ http:
 To save power, the camera sleeps when nobody has watched for 10 seconds: its clock stops. It wakes up
 when the page asks for the video or a still frame. The first frame then takes about half a second,
 while the camera readjusts its exposure and colours. The page stops the video while it's hidden
-(another tab, the phone's screen off), and starts it again when it shows.
+(another tab, the phone's screen off), and starts it again when it shows. If the Wi-Fi drops, the
+video restarts a few seconds after the rover is back.
 
 The video stream is also available on its own at `http://192.168.4.1:81/stream?token=...`, and a
 single still frame at `http://192.168.4.1/capture?token=...`. The rover prints the token on the

@@ -17,7 +17,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // --- Mock Scout: serves web/ like the firmware, keeps settings, and logs the requests ---
 
 const scout = {
-  token: '', badPage: false, state: {}, log: [], btRunning: true, pairUntil: 0, sockets: new Set(), noSocket: false,
+  token: '', badPage: false, state: {}, log: [], btRunning: true, pairUntil: 0, sockets: new Set(), streams: new Set(), noSocket: false,
   reset(state) {
     this.token = crypto.randomBytes(16).toString('hex');
     this.badPage = false; this.btRunning = true; this.pairUntil = 0; this.log = []; this.noSocket = false;
@@ -27,6 +27,10 @@ const scout = {
   reboot() { // A new token, and the WebSockets close, like a restart
     this.token = crypto.randomBytes(16).toString('hex');
     for (const sock of this.sockets) sock.destroy();
+  },
+  drop() { // Like the Wi-Fi dropping: the videos stop, and the WebSockets close only once the page sends something
+    for (const stop of this.streams) stop();
+    for (const sock of this.sockets) sock.dead = true;
   },
   requests(re) { return this.log.filter(l => re.test(l)); },
   // Drive commands, over HTTP or the WebSocket
@@ -83,7 +87,9 @@ function respond(req, res, body) {
     res.writeHead(200, {'Content-Type': 'multipart/x-mixed-replace;boundary=frame'});
     const timer = setInterval(() => res.write(Buffer.concat([
       Buffer.from(`--frame\r\nContent-Type: image/png\r\nContent-Length: ${frame.length}\r\n\r\n`), frame, Buffer.from('\r\n')])), 100);
-    res.on('close', () => { clearInterval(timer); scout.log.push(`${Date.now()} stream closed`); });
+    const stop = () => clearInterval(timer);
+    scout.streams.add(stop);
+    res.on('close', () => { stop(); scout.streams.delete(stop); scout.log.push(`${Date.now()} stream closed`); });
     return;
   }
   const file = path.join(WEB, u.pathname);
@@ -108,6 +114,7 @@ server.on('upgrade', (req, sock) => {
   let checked = false, buf = Buffer.alloc(0);
   scout.sockets.add(sock);
   sock.on('data', d => {
+    if (sock.dead) { sock.destroy(); return; }
     buf = Buffer.concat([buf, d]);
     while (buf.length >= 6) { // The page's frames are short and masked: 2 header bytes, 4 mask bytes, then the text
       const op = buf[0] & 0x0f, len = buf[1] & 0x7f;
@@ -401,6 +408,17 @@ const tests = {
     await sleep(3000);
     check('after a restart, an idle page reloads too, when the WebSocket is refused', scout.requests(/GET \/$/).length === 1 &&
           (await E(`token`)) === scout.token, scout.requests(/GET \/$/));
+  },
+
+  async dropped() {
+    await load();
+    await sleep(500);
+    scout.log = [];
+    scout.drop();
+    await sleep(6000);
+    check('after the Wi-Fi drops, the page notices, reconnects and restarts the video', scout.requests(/WS closed/).length === 1 &&
+          scout.requests(/WS open/).length === 1 && scout.requests(/GET \/stream\?n=1$/).length === 1, scout.log);
+    noExceptions();
   },
 
   async wifi() {
