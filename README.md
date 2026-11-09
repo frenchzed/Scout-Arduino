@@ -295,7 +295,11 @@ the page changes that. Saving restarts the rover.
   'http://...'`). If it can't join, for example because you're out of range or the password is
   wrong, it starts its own network as usual and the page says so. It tries your network again at
   the next boot. **Forget** goes back to always starting its own network. When your network has
-  several access points (a mesh, or an extender), the rover joins the strongest one.
+  several access points (a mesh, or an extender), the rover joins the strongest one. When the
+  signal gets weak (below -70 dBm), once the rover has stopped for 2 seconds after driving, it
+  looks for a stronger access point and moves to one that's at least 10 dB stronger. Looking takes
+  about 3 seconds, during which the video and the commands wait, and moving about 5 more, after
+  which the page restarts the video by itself.
 - **The rover's own network:** set its password (8 to 63 plain characters), or leave it empty for
   an open network. The password also applies when the rover falls back to its own network after
   failing to join yours.

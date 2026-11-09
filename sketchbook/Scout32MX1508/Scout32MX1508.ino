@@ -59,6 +59,7 @@ Updates since 2.3
 - The video stream plays in VLC: it starts with a boundary, before the first frame.
 - Joins the strongest access point of the network, not the first one found.
 - The page restarts the video after the Wi-Fi drops.
+- Moves to a stronger access point of the network when the signal gets weak.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
@@ -231,6 +232,50 @@ void startWiFi()
   esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20); // A 20 MHz channel overlaps fewer neighbouring networks than 40 MHz
 }
 
+// Moving to a stronger access point while connected, called from loop(). The ESP32 stays on its access point until
+// the link drops, even as the rover drives away from it. So when the rover has stopped for RoamStoppedMs after
+// driving, and the signal is weaker than RoamBelowDbm, it scans for the network in the background. If another access
+// point is RoamMarginDb stronger, it reconnects, which picks the strongest one (see startWiFi()), in a few seconds.
+// Only once stopped: a scan holds up the video and the commands for about 3 s (measured). Only after driving: the
+// access points around the rover don't change while it doesn't move. While driving, a link that drops reconnects to
+// the strongest one anyway.
+extern bool motorsRunning; // app_server.cpp
+static const int RoamBelowDbm = -70;
+static const int RoamMarginDb = 10; // Keeps it from going back and forth between two of about the same strength
+static const unsigned long RoamStoppedMs = 2000;
+
+static void roamCheck()
+{
+  static bool moved = true; // Since the last scan. True at first, for a check after startup
+  static unsigned long stoppedAt = 0;
+  if (wifiHome.length() == 0 || wifiFallback) return; // Not on the configured network
+  int16_t found = WiFi.scanComplete();
+  if (found == WIFI_SCAN_RUNNING) return;
+  if (found >= 0) { // A scan finished
+    int now = WiFi.RSSI(), best = -127;
+    uint8_t current[6];
+    WiFi.BSSID(current);
+    for (int i = 0; i < found; i++) {
+      if (memcmp(WiFi.BSSID(i), current, 6) && WiFi.RSSI(i) > best) best = WiFi.RSSI(i);
+    }
+    WiFi.scanDelete();
+    if (WiFi.isConnected() && best >= now + RoamMarginDb) {
+      Serial.printf("Moving to a stronger access point: %d dBm, from %d dBm\n", best, now);
+      WiFi.reconnect();
+    }
+    return;
+  }
+  if (motorsRunning) {
+    moved = true;
+    stoppedAt = millis();
+    return;
+  }
+  if (!moved || millis() - stoppedAt < RoamStoppedMs) return;
+  if (!WiFi.isConnected() || WiFi.RSSI() >= RoamBelowDbm) return;
+  moved = false;
+  WiFi.scanNetworks(true, false, false, 100, 0, wifiHome.c_str()); // In the background, 100 ms per channel
+}
+
 // The camera sleeps while nobody watches, to save power: its clock stopped, which stops the sensor's output, the
 // capture and its interrupts. Its buffers stay allocated, so waking it up can't fail for lack of memory, and the
 // first frame comes within about 0.2 s. Not powered down through its PWDN pin: it then sent no more frames once
@@ -378,5 +423,6 @@ void loop() {
   checkFailsafe(); // Stop the motors if the web page stopped sending commands
   sampleStats(); // Live stats for the web page's Status section
   cameraIdleCheck(); // Puts the camera to sleep once nobody watches
+  roamCheck(); // Moves to a stronger access point when the signal gets weak
   delay(500);
 }
