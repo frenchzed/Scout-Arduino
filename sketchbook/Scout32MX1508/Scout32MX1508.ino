@@ -57,6 +57,7 @@ Updates since 2.3
 - Full screen button for the video and the driving buttons.
 - The page can be saved to a phone's home screen, with an icon, and opens full screen from there.
 - The video stream plays in VLC: it starts with a boundary, before the first frame.
+- Joins the strongest access point of the network, not the first one found.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
@@ -197,6 +198,9 @@ void startWiFi()
     String homePass = savedStringSetting("wifi_pass", homePassword);
     Serial.printf("Joining Wi-Fi network '%s'", wifiHome.c_str());
     WiFi.mode(WIFI_STA);
+    // Looks at every channel and joins the strongest access point of the network, here and when reconnecting.
+    // The default joins the first one it finds, which can be a far one when the network has several.
+    WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
     WiFi.begin(wifiHome.c_str(), homePass.c_str());
     unsigned long start = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - start < joinTimeout) {

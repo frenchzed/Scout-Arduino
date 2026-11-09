@@ -293,7 +293,8 @@ the page changes that. Saving restarts the rover.
   router's list of devices, or read the address on the serial port (`Camera Ready! Use
   'http://...'`). If it can't join, for example because you're out of range or the password is
   wrong, it starts its own network as usual and the page says so. It tries your network again at
-  the next boot. **Forget** goes back to always starting its own network.
+  the next boot. **Forget** goes back to always starting its own network. When your network has
+  several access points (a mesh, or an extender), the rover joins the strongest one.
 - **The rover's own network:** set its password (8 to 63 plain characters), or leave it empty for
   an open network. The password also applies when the rover falls back to its own network after
   failing to join yours.
