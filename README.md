@@ -260,6 +260,9 @@ single still frame at `http://192.168.4.1/capture?token=...`. The rover prints t
 serial port at boot (`Access token: ...`), and it changes on every boot. If the rover reboots while
 the page is open, the page reloads itself to get the new one.
 
+Players such as VLC can open the stream too. It has one viewer at a time: a second one waits until
+the first one leaves, so close the page before watching it in a player.
+
 The token only stops other web sites. Anyone who can reach the rover can still open the page and
 drive. If that matters, set a password for the rover's network, a page password, or both.
 

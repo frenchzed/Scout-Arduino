@@ -56,6 +56,7 @@ Updates since 2.3
 - The Quality slider is sharper to the right, it was the other way round.
 - Full screen button for the video and the driving buttons.
 - The page can be saved to a phone's home screen, with an icon, and opens full screen from there.
+- The video stream plays in VLC: it starts with a boundary, before the first frame.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.

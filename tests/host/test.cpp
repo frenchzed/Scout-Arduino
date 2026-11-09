@@ -120,6 +120,9 @@ int main(){
     CHECK(capture(10000000,{9900000,10010000,10200000,10490000,10510000})==10510000 && framesTaken==5);
     CHECK(capture(0,{20000000})==20000000); // Awake for long: the first frame
     CHECK(capture(10000000,{9900000,10010000})==-1 && camWakes==camDones); } // No good frame: an error
+  { wokeAt=0; frameStarts={1000000,2000000}; framesTaken=0; memcpy(stubJpeg,"JPEG",4); httpd_req_t r{}; r.query=std::string("token=")+token;
+    stream_handler(&r); frameStarts.clear(); std::string b="\r\n--" PART_BOUNDARY "\r\n", part="Content-Type: image/jpeg\r\nContent-Length: 4\r\n\r\nJPEG"+b;
+    CHECK(r.body==b+part+part && camWakes==camDones); } // A boundary right after each frame, and one before the first (VLC needs it)
   const char* rots[][2]={{"90","90"},{"450","90"},{"-90","270"},{"100","90"},{"360","0"},{"abc","0"},{"180","180"},{"2147483647","90"},{"-2147483648","180"}};
   for(auto&r:rots){ ctl("rotation",r[0]); CHECK(nvs["rotation"]==atoi(r[1]) && rotation==atoi(r[1])); if(rotation!=atoi(r[1])) printf("  rot %s -> %d\n",r[0],rotation);}
   ctl("rotation","180");

@@ -158,8 +158,10 @@ static esp_err_t stream_handler(httpd_req_t *req){
         return res;
     }
 
+    // A boundary before the first frame too: VLC doesn't recognise the stream without it
+    res = httpd_resp_send_chunk(req, _STREAM_BOUNDARY, strlen(_STREAM_BOUNDARY));
     int64_t woke = cameraWake();
-    while(true){
+    while(res == ESP_OK){
         fb = freshFrame(woke); // Always JPEG, see capture_handler()
         if (!fb) {
             Serial.println("Camera capture failed");
@@ -171,6 +173,7 @@ static esp_err_t stream_handler(httpd_req_t *req){
         if(res == ESP_OK){
             res = httpd_resp_send_chunk(req, (const char *)fb->buf, fb->len);
         }
+        // Right after the frame: players show a frame once they see the boundary that ends it
         if(res == ESP_OK){
             res = httpd_resp_send_chunk(req, _STREAM_BOUNDARY, strlen(_STREAM_BOUNDARY));
         }
