@@ -7,11 +7,16 @@
 // duty. At 1 kHz (before), each pulse was long enough for the current to climb to the motor's stall current.
 // The drive time is capped at MotorMaxPercent of each period, so the motors average their rated voltage.
 //
+// Speed changes ramp, from stopped to full in RampMs, so starts, stops and reversals don't draw the stall current,
+// nor make the battery's voltage drop. Stopping brakes the motors down to stopped, then coasts.
+//
 // The driver's sleep pin (EEP on the module, its J1 bridge opened) has a resistor to ground, so the driver sleeps, its
 // outputs off, while the ESP32 starts. initMotors() wakes it once the inputs are low. It sleeps again before a
 // restart.
 #include "Arduino.h"
 #include "esp_system.h"
+#include "esp_timer.h"
+#include <mutex>
 
 extern const int MotorLeftForward, MotorLeftReverse, MotorRightForward, MotorRightReverse, MotorSleepPin; // The sketch
 extern const int MotorMaxPercent;
@@ -19,6 +24,9 @@ extern const int MotorMaxPercent;
 static const int PwmFreq = 20000; // Above hearing
 static const int PwmBits = 11; // The most at 20 kHz: the 80 MHz clock gives 4000 steps per period
 static const int Full = 1 << PwmBits; // A steady high: ledcWrite() turns this into always on
+static const int RampMs = 300;
+static const int RampStepMs = 10;
+static const int RampStep = 65536 * RampStepMs / RampMs;
 
 // Sets one motor's inputs for a drive from -65536 (full reverse) to 65536 (full forward), 0 coasting.
 // The two writes take effect at the start of the next period, both of them unless a period starts between the two
@@ -36,16 +44,47 @@ static void output(int forwardPin, int reversePin, int drive)
   ledcWrite(drive > 0 ? reversePin : forwardPin, braking);
 }
 
-// Drives each motor from -65536 (full reverse) to 65536 (full forward), 0 coasting.
-void driveMotors(int left, int right)
+static std::mutex rampLock; // driveMotors() (web server, controllers) and the ramp's timer
+static int target[2], drive[2]; // Left, right
+static esp_timer_handle_t rampTimer = NULL;
+
+static int toward(int from, int to)
 {
-  output(MotorLeftForward, MotorLeftReverse, left);
-  output(MotorRightForward, MotorRightReverse, right);
+  return from < to ? std::min(from + RampStep, to) : std::max(from - RampStep, to);
 }
 
+// One ramp step toward the target. Returns true once there. Call with rampLock held.
+static bool rampStep()
+{
+  drive[0] = toward(drive[0], target[0]);
+  drive[1] = toward(drive[1], target[1]);
+  output(MotorLeftForward, MotorLeftReverse, drive[0]);
+  output(MotorRightForward, MotorRightReverse, drive[1]);
+  return drive[0] == target[0] && drive[1] == target[1];
+}
+
+static void rampTick(void *)
+{
+  std::lock_guard<std::mutex> lock(rampLock);
+  if (rampStep()) esp_timer_stop(rampTimer);
+}
+
+// Drives each motor from -65536 (full reverse) to 65536 (full forward), 0 coasting, ramping to it.
+void driveMotors(int left, int right)
+{
+  std::lock_guard<std::mutex> lock(rampLock);
+  target[0] = left;
+  target[1] = right;
+  if (esp_timer_is_active(rampTimer)) return; // Its next step heads there
+  if (!rampStep()) esp_timer_start_periodic(rampTimer, RampStepMs * 1000);
+}
+
+// At once, without the lock: esp_restart() runs it from any task, maybe one holding the lock
 static void sleepMotors()
 {
-  driveMotors(0, 0);
+  esp_timer_stop(rampTimer);
+  output(MotorLeftForward, MotorLeftReverse, 0);
+  output(MotorRightForward, MotorRightReverse, 0);
   digitalWrite(MotorSleepPin, LOW);
 }
 
@@ -57,6 +96,10 @@ void initMotors()
     ledcAttachChannel(pins[i], PwmFreq, PwmBits, i);
     ledcWrite(pins[i], 0); // ledcAttachChannel() keeps the duty the channel already had
   }
+  esp_timer_create_args_t args = {};
+  args.callback = rampTick;
+  args.name = "motors";
+  esp_timer_create(&args, &rampTimer);
   pinMode(MotorSleepPin, OUTPUT);
   digitalWrite(MotorSleepPin, HIGH); // Wakes the driver, now its inputs are low
   esp_register_shutdown_handler(sleepMotors); // Run by esp_restart(): firmware updates, Wi-Fi changes

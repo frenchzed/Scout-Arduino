@@ -18,10 +18,26 @@ void digitalWrite(int p, int v){ level[p]=v; events.push_back("pin "+std::to_str
 void pinMode(int p, int m){ mode[p]=m; }
 shutdown_handler_t shutdownHandler=nullptr; int esp_register_shutdown_handler(shutdown_handler_t h){ shutdownHandler=h; return 0; }
 SerialT Serial; unsigned long millis(){ return 0; }
+// The ramp's timer: tick() is one period of it
+#include "esp_timer.h"
+void (*timerCb)(void*)=nullptr; bool timerOn=false; unsigned long long timerPeriod=0;
+int esp_timer_create(const esp_timer_create_args_t*a, esp_timer_handle_t*t){ timerCb=a->callback; *t=(void*)1; return 0; }
+int esp_timer_start_periodic(esp_timer_handle_t, unsigned long long us){ if(timerOn) abort(); timerOn=true; timerPeriod=us; return 0; }
+int esp_timer_stop(esp_timer_handle_t){ timerOn=false; return 0; }
+bool esp_timer_is_active(esp_timer_handle_t){ return timerOn; }
+int esp_timer_start_once(esp_timer_handle_t, unsigned long long){ abort(); }
 
 const uint32_t Full=2048;
 // Each input's duty, for one motor
 static bool inputs(int fwd, int rev, uint32_t f, uint32_t r){ return duty[fwd]==f && duty[rev]==r; }
+// A motor's drive from its inputs, in PWM steps: + forward, - reverse, 0 coasting
+static int driven(int fwd, int rev){ if(!duty[fwd] && !duty[rev]) return 0; return duty[fwd]==Full ? (int)(Full-duty[rev]) : -(int)(Full-duty[fwd]); }
+static int left(){ return driven(12,13); } static int right(){ return driven(15,14); }
+// Runs the ramp until it's there. Returns its steps, and checks no step is bigger than RampStep (2184 of 65536)
+const int MaxStep=2184*Full*66/100/65536+1;
+static int settle(){ int steps=0, l=left(), r=right(); bool smooth=true;
+  while(timerOn && steps<1000){ timerCb(nullptr); steps++; if(abs(left()-l)>MaxStep || abs(right()-r)>MaxStep) smooth=false; l=left(); r=right(); }
+  CHECK(smooth && !timerOn); return steps; }
 
 int main(){
   printf("-- init\n");
@@ -33,24 +49,37 @@ int main(){
   CHECK(mode[2]==OUTPUT && level[2]==HIGH && events.back()=="pin 2=1"); // woken last, once the inputs are low
   CHECK(shutdownHandler!=nullptr);
 
+  printf("-- ramping\n");
+  driveMotors(65536, -65536);
+  CHECK(left()>0 && left()<=MaxStep && right()<0 && right()>=-MaxStep); // a first step at once
+  CHECK(timerOn && timerPeriod==10000);
+  int steps=settle(); CHECK(steps==30); // and 30 more every 10 ms: 310 ms from stopped to full
+  driveMotors(65536, -65536); CHECK(!timerOn); // already there
+  driveMotors(-65536, 65536); timerCb(nullptr); // reversing: a step back, not a jump
+  CHECK(left()>0 && left()<1351 && right()<0); steps=settle(); printf("  %d steps\n",steps);
+  CHECK(steps==59 && left()==-1351 && right()==1351); // 61 in all, with the two above: 610 ms
+  driveMotors(65536, 65536); timerCb(nullptr); int l=left();
+  driveMotors(0, 0); // a new command while ramping only changes where it heads
+  CHECK(left()==l && timerOn); settle(); CHECK(inputs(12,13,0,0) && inputs(14,15,0,0));
+
   printf("-- driving\n");
   // Drives 66 % of each period at most: IN2 is high (braking) the rest of it
-  driveMotors(65536, -65536);
+  driveMotors(65536, -65536); settle();
   CHECK(inputs(12,13,Full,697) && inputs(14,15,Full,697)); // full forward, full reverse (right reverse is IN4, 14): 1351 of 2048, 66 %
-  driveMotors(32768, -32768); // half: 33 %
+  driveMotors(32768, -32768); settle(); // half: 33 %
   CHECK(inputs(12,13,Full,Full-675) && inputs(14,15,Full,Full-675));
-  driveMotors(-16384, 16384); // a quarter, the other way round
+  driveMotors(-16384, 16384); settle(); // a quarter, the other way round
   CHECK(inputs(13,12,Full,Full-337) && inputs(15,14,Full,Full-337));
-  driveMotors(1, -1); // almost nothing: both high, braking
+  driveMotors(1, -1); settle(); // almost nothing: both high, braking
   CHECK(inputs(12,13,Full,Full) && inputs(14,15,Full,Full));
-  driveMotors(0, 0); // coasts: both low
+  driveMotors(0, 0); settle(); // coasts: both low
   CHECK(inputs(12,13,0,0) && inputs(14,15,0,0));
   CHECK(level[2]==HIGH); // stopping doesn't put the driver to sleep
 
   printf("-- restart\n");
-  driveMotors(65536, 65536); events.clear();
+  driveMotors(65536, 65536); timerCb(nullptr); events.clear(); // while ramping
   shutdownHandler();
-  CHECK(inputs(12,13,0,0) && inputs(14,15,0,0) && level[2]==LOW && events.back()=="pin 2=0");
+  CHECK(inputs(12,13,0,0) && inputs(14,15,0,0) && level[2]==LOW && events.back()=="pin 2=0" && !timerOn); // at once
 
   printf("%d/%d checks passed\n",checks-fails,checks); return fails!=0;
 }

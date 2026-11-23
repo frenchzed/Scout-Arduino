@@ -129,6 +129,10 @@ The firmware drives the DRV8833 in `motors.cpp`:
 - **Both directions alike.** Forward holds IN1 high and pulses IN2, so the motor alternates between
   driving and braking; reverse is the mirror image. The speed follows the duty.
 - **The driver sleeps** until the firmware has set the motor inputs, and again before a restart.
+- **Speed changes ramp**, from stopped to full speed in 0.3 s, and from full forward to full reverse
+  in 0.6 s. Starting, stopping or reversing at once draws the motors' stall current, which can make
+  the battery's voltage drop and the ESP32 restart. Stopping brakes the motors to a stop, then
+  lets them coast.
 - **The motors' voltage is capped** by `MotorMaxPercent`, near the top of
   `sketchbook/Scout32MX1508/Scout32MX1508.ino`: the motors' rated voltage divided by the
   battery's, in %. It's 66 for 6 V motors on a 9 V battery; use 71 on a 2S LiPo (8.4 V full), and

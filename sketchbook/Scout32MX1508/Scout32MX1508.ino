@@ -65,6 +65,7 @@ Updates since 2.3
 - Drives a DRV8833 instead of an MX1508 (motors.cpp): PWM at 20 kHz instead of 1 kHz, on both inputs, so both
   directions drive the same way. The driver sleeps until the firmware has set its inputs, and before a restart.
 - The motors' voltage is capped (MotorMaxPercent), so motors rated below the battery's voltage don't overheat.
+- Speed changes ramp, from stopped to full in 0.3 s, so the motors don't draw their stall current.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
