@@ -66,6 +66,8 @@ Updates since 2.3
   directions drive the same way. The driver sleeps until the firmware has set its inputs, and before a restart.
 - The motors' voltage is capped (MotorMaxPercent), so motors rated below the battery's voltage don't overheat.
 - Speed changes ramp, from stopped to full in 0.3 s, so the motors don't draw their stall current.
+- The brownout detector is on again: a sagging supply restarts the Scout cleanly, before it can corrupt the flash,
+  and the page shows "brownout" as the reason.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
@@ -104,8 +106,6 @@ int maxconnection = 1; // Only allow one at a time
 #include "driver/ledc.h"
 #include "esp_timer.h"
 #include <mutex>
-#include "soc/soc.h"
-#include "soc/rtc_cntl_reg.h"
 
 // Camera Pin Definitions - Define to suit your board
 
@@ -330,7 +330,6 @@ void setup()
   // leaves about 50 KB free instead of 30, and a stream takes about 8 KB of it instead of 16. What has to be in
   // internal memory (Wi-Fi's DMA buffers, the camera's, task stacks) asks for it explicitly.
   heap_caps_malloc_extmem_enable(64);
-  WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0); // Prevent brownouts by silencing them. You probably want to keep this.
   
   Serial.begin(115200);
   Serial.setDebugOutput(true);

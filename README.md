@@ -487,9 +487,12 @@ The sketch includes an alternative camera pin block for ESP32-WROVER boards. To 
 - **`Camera init failed with error 0x...`** on serial, or **Camera not available** on the web page:
   check the camera ribbon cable and the board selection. An unstable power supply can also cause
   this. The rover can still be driven without the camera.
-- **Resets or brownouts when the motors start**: the motors pull the supply voltage down. Use a
-  stronger 5 V source or add a capacitor across the supply. (The firmware already disables the
-  brownout detector.)
+- **Resets when the motors start**, shown as "brownout" in the page's Status section: the motors
+  pull the supply voltage down, until the ESP32's brownout detector restarts it. Put a large
+  capacitor across the DRV8833's supply, or use a battery that gives more current. USB-rechargeable
+  9 V batteries are usually one lithium cell with a converter inside, which limits their current.
+  The firmware already ramps the motors' speed, see [Motor driver](#motor-driver). Don't turn the
+  brownout detector off: it restarts the ESP32 cleanly, before a low voltage corrupts its flash.
 - **Upload fails with `Failed to connect` or `Wrong boot mode`**: the board is not in flash mode.
   See [Put the ESP32-CAM in flash mode](#put-the-esp32-cam-in-flash-mode).
 - **Compile errors about `ledcSetup`, `dl_lib` or `pin_sscb_sda`**: you are building the upstream

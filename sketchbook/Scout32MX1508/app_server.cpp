@@ -831,8 +831,7 @@ static esp_err_t settings_handler(httpd_req_t *req)
     return res;
 }
 
-// Why the Scout last started, for the page's Status section. The brownout detector is off (see setup()),
-// so a sagging supply restarts it as "power on".
+// Why the Scout last started, for the page's Status section. A sagging supply restarts it as "brownout".
 static const char *resetReason()
 {
     switch (esp_reset_reason()) {
