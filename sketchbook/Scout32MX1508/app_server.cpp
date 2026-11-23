@@ -2,7 +2,8 @@
 extern const int LEDPIN; // LED GPIO Pin
 void driveMotors(int left, int right); // motors.cpp
 
-// Motor PWM duty, out of 65536: speed is the page's speed setting (0-8) times endpoint, so 8 is about 98 %.
+// Motor drive, out of 65536: speed is the page's speed setting (0-8) times endpoint, so 8 is about 98 % of the most
+// the motors get (MotorMaxPercent in the sketch).
 int endpoint = 8000;
 int speed = 8 * endpoint;
 int trim = 0;

@@ -6,7 +6,7 @@
 int checks=0, fails=0;
 #define CHECK(c) do{checks++; if(!(c)){fails++; printf("FAIL line %d: %s\n",__LINE__,#c);}}while(0)
 
-extern const int MotorLeftForward=12, MotorLeftReverse=13, MotorRightForward=15, MotorRightReverse=14, MotorSleepPin=2;
+extern const int MotorLeftForward=12, MotorLeftReverse=13, MotorRightForward=15, MotorRightReverse=14, MotorSleepPin=2, MotorMaxPercent=66;
 void initMotors(); void driveMotors(int left, int right);
 
 // What the pins were told, in order
@@ -34,12 +34,13 @@ int main(){
   CHECK(shutdownHandler!=nullptr);
 
   printf("-- driving\n");
+  // Drives 66 % of each period at most: IN2 is high (braking) the rest of it
   driveMotors(65536, -65536);
-  CHECK(inputs(12,13,Full,0) && inputs(14,15,Full,0)); // full forward, full reverse: right reverse is IN4 (14)
-  driveMotors(32768, -32768); // half: IN1 high, IN2 high (braking) half the time
-  CHECK(inputs(12,13,Full,Full/2) && inputs(14,15,Full,Full/2));
+  CHECK(inputs(12,13,Full,697) && inputs(14,15,Full,697)); // full forward, full reverse (right reverse is IN4, 14): 1351 of 2048, 66 %
+  driveMotors(32768, -32768); // half: 33 %
+  CHECK(inputs(12,13,Full,Full-675) && inputs(14,15,Full,Full-675));
   driveMotors(-16384, 16384); // a quarter, the other way round
-  CHECK(inputs(13,12,Full,Full*3/4) && inputs(15,14,Full,Full*3/4));
+  CHECK(inputs(13,12,Full,Full-337) && inputs(15,14,Full,Full-337));
   driveMotors(1, -1); // almost nothing: both high, braking
   CHECK(inputs(12,13,Full,Full) && inputs(14,15,Full,Full));
   driveMotors(0, 0); // coasts: both low

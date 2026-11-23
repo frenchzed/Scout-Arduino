@@ -89,7 +89,7 @@ The pinout and the controls are the same as upstream v2.3.
 | DRV8833 dual DC motor driver module | 2.7 to 10.8 V. Upstream used an MX1508, see [Motor driver](#motor-driver) |
 | 2× N20 gear motors | Tracks |
 | USB-to-serial adapter, or an ESP32-CAM-MB "programmer" board | For flashing. The ESP32-CAM has no USB port |
-| Power | For example a 1S LiPo with a 5 V booster. See the Pilot Hobbies manual |
+| Power | A battery within the DRV8833's 2.7 to 10.8 V, which feeds the motors directly. Set `MotorMaxPercent` for your motors, see [Motor driver](#motor-driver) |
 
 ### Wiring (ESP32-CAM → DRV8833)
 
@@ -129,6 +129,10 @@ The firmware drives the DRV8833 in `motors.cpp`:
 - **Both directions alike.** Forward holds IN1 high and pulses IN2, so the motor alternates between
   driving and braking; reverse is the mirror image. The speed follows the duty.
 - **The driver sleeps** until the firmware has set the motor inputs, and again before a restart.
+- **The motors' voltage is capped** by `MotorMaxPercent`, near the top of
+  `sketchbook/Scout32MX1508/Scout32MX1508.ino`: the motors' rated voltage divided by the
+  battery's, in %. It's 66 for 6 V motors on a 9 V battery; use 71 on a 2S LiPo (8.4 V full), and
+  100 if the motors are rated for the battery's voltage. Speed 8 on the page is this cap.
 
 **About the MX1508:** upstream used one, and its inputs work the same way, so the firmware drives it
 too (leave the sleep pin unconnected). But most boards sold as MX1508 carry a **TC1508A**, rated
@@ -226,7 +230,7 @@ The page also has these controls:
 
 | Control | What it does |
 |---------|--------------|
-| Speed | Motor speed, from 0 to 8 |
+| Speed | Motor speed, from 0 to 8. 8 is the most the motors get, see [Motor driver](#motor-driver) |
 | Trim | Corrects drift if one track is faster than the other |
 | Lights | Headlight (flash LED) brightness, off by default |
 | Picture → Quality / Resolution | JPEG quality (sharper to the right) and frame size of the video |

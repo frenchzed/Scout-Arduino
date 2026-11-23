@@ -64,6 +64,7 @@ Updates since 2.3
 - The motor pins are set up first at boot, before the camera, instead of after it.
 - Drives a DRV8833 instead of an MX1508 (motors.cpp): PWM at 20 kHz instead of 1 kHz, on both inputs, so both
   directions drive the same way. The driver sleeps until the firmware has set its inputs, and before a restart.
+- The motors' voltage is capped (MotorMaxPercent), so motors rated below the battery's voltage don't overheat.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
@@ -163,6 +164,10 @@ extern const int MotorRightForward = 15; // RF GPIO Pin, IN3
 extern const int MotorLeftReverse = 13; // LR GPIO Pin, IN2
 extern const int MotorRightReverse = 14; // RR GPIO Pin, IN4
 extern const int MotorSleepPin = 2; // EEP (nSLEEP): the driver runs while it's high. WROVER: not with the LED on GPIO2
+
+//The most of the battery's voltage the motors get, in %: their rated voltage / the battery's, at most 100.
+//6 V motors on a 9 V battery: 66. Full speed on the page is this.
+extern const int MotorMaxPercent = 66;
 
 //Define LED GPIO Pin
 extern const int LEDPIN = 4; // ESP32-CAM Integrated LED on GPIO4 - WROVER change to GPIO2
