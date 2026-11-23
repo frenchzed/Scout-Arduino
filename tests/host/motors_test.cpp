@@ -17,6 +17,13 @@ void ledcWrite(int p, uint32_t d){ duty[p]=d; events.push_back("pwm "+std::to_st
 void digitalWrite(int p, int v){ level[p]=v; events.push_back("pin "+std::to_string(p)+"="+std::to_string(v)); }
 void pinMode(int p, int m){ mode[p]=m; }
 shutdown_handler_t shutdownHandler=nullptr; int esp_register_shutdown_handler(shutdown_handler_t h){ shutdownHandler=h; return 0; }
+// The GPIO registers: what each pin's output is set to, and when outputs are turned on
+#include "hal/gpio_ll.h"
+gpio_dev_t GPIO; std::map<int,int> outLevel, matrix, func;
+void gpio_ll_set_level(gpio_dev_t*, uint32_t p, uint32_t v){ outLevel[p]=v; }
+void gpio_ll_matrix_out_default(gpio_dev_t*, uint32_t p){ matrix[p]=1; }
+void gpio_ll_func_sel(gpio_dev_t*, uint8_t p, uint32_t f){ func[p]=f; }
+void GpioEnableReg::operator=(uint32_t mask){ std::string e="enable"; for(int p=0;p<32;p++) if(mask>>p&1) e+=" "+std::to_string(p); events.push_back(e); }
 SerialT Serial; unsigned long millis(){ return 0; }
 // The ramp's timer: tick() is one period of it
 #include "esp_timer.h"
@@ -42,6 +49,8 @@ static int settle(){ int steps=0, l=left(), r=right(); bool smooth=true;
 int main(){
   printf("-- init\n");
   initMotors();
+  CHECK(events.size()>0 && events[0]=="enable 12 13 14 15"); // first, and all four outputs in one write
+  for(int p: {12,13,14,15}) CHECK(outLevel.count(p) && outLevel[p]==0 && matrix[p]==1 && func[p]==2); // low, plain GPIO
   CHECK(attached.size()==4);
   const int order[]={12,13,15,14};
   for(int i=0;i<4;i++) CHECK(attached[i].pin==order[i] && attached[i].freq==20000 && attached[i].bits==11 && attached[i].channel==i);

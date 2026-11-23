@@ -16,6 +16,8 @@
 #include "Arduino.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "hal/gpio_ll.h"
+#include "soc/io_mux_reg.h"
 #include <mutex>
 
 extern const int MotorLeftForward, MotorLeftReverse, MotorRightForward, MotorRightReverse, MotorSleepPin; // The sketch
@@ -91,6 +93,17 @@ static void sleepMotors()
 void initMotors()
 {
   const int pins[] = {MotorLeftForward, MotorLeftReverse, MotorRightForward, MotorRightReverse};
+  // All four pins low at the same time, before PWM takes them over. Until then, the ESP32 pulls GPIO 14 and 15 up
+  // (the right motor brakes) and GPIO 12 and 13 down (the left one coasts). One pin at a time, a motor would drive
+  // between its two pins: ledcAttachChannel() takes about 130 us per pin.
+  uint32_t mask = 0;
+  for (int pin : pins) {
+    gpio_ll_set_level(&GPIO, pin, 0); // Its output, once enabled
+    gpio_ll_matrix_out_default(&GPIO, pin);
+    gpio_ll_func_sel(&GPIO, pin, PIN_FUNC_GPIO);
+    mask |= 1UL << pin;
+  }
+  GPIO.enable_w1ts = mask; // All the outputs at once. GPIO 0 to 31: the motor pins must be in this range
   for (int i = 0; i < 4; i++) {
     // LEDC channels 0 to 3, sharing one timer. See the PWM channels in the sketch.
     ledcAttachChannel(pins[i], PwmFreq, PwmBits, i);

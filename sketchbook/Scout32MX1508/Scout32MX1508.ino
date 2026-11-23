@@ -66,6 +66,7 @@ Updates since 2.3
   directions drive the same way. The driver sleeps until the firmware has set its inputs, and before a restart.
 - The motors' voltage is capped (MotorMaxPercent), so motors rated below the battery's voltage don't overheat.
   It can also be set in local_config.h (MOTOR_MAX_PERCENT), for a build of your own.
+- The four motor pins go low together at boot. One at a time, a motor drove for about 130 us between its two pins.
 - Speed changes ramp, from stopped to full in 0.3 s, so the motors don't draw their stall current.
 - The brownout detector is on again: a sagging supply restarts the Scout cleanly, before it can corrupt the flash,
   and the page shows "brownout" as the reason.
