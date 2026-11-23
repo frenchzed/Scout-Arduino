@@ -16,6 +16,11 @@ struct String { std::string s; String(){} String(const char*c):s(c){} String(con
 unsigned long millis();
 void ledcWrite(int pin, uint32_t duty);
 void digitalWrite(int pin, int v);
+#define LOW 0
+#define HIGH 1
+#define OUTPUT 3
+void pinMode(int pin, int mode);
+bool ledcAttachChannel(uint8_t pin, uint32_t freq, uint8_t resolution, uint8_t channel);
 struct SerialT { void println(const char*s){printf("  [serial] %s\n",s);} template<class...A> void printf(const char*f,A...a){::printf("  [serial] ");::printf(f,a...);} };
 extern SerialT Serial;
 

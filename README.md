@@ -2,7 +2,7 @@
 
 This is the firmware for the **[Scout32](https://www.pilothobbies.com/product/scout32/)**, a small
 3D-printed tracked FPV rover designed by **Pilot Hobbies** (Pilotgeek). It runs on an
-**ESP32-CAM** and uses an **MX1508** dual H-bridge to drive two N20 gear motors. When it boots, the rover
+**ESP32-CAM** and uses a **DRV8833** dual H-bridge to drive two N20 gear motors. When it boots, the rover
 creates its own Wi-Fi network and serves a web page with a live camera feed and driving controls.
 You drive it from a phone or computer browser.
 
@@ -45,11 +45,12 @@ Espressif's `CameraWebServer` example in
 ## What changed in the 3.x port
 
 - Uses the new LEDC API (`ledcAttachChannel()`, and `ledcWrite()` by pin instead of by channel).
-- Motor PWM runs at 1000 Hz. The original asked for 8000 Hz at 16-bit resolution, which the hardware
-  cannot do; core 1.0.6 silently ran it at about 1220 Hz instead.
-- Explicit PWM channels 2, 3 and 4. The core maps channels 0 to 7 to the ESP32's high-speed LEDC
-  group, while the camera XCLK uses the low-speed group (timer 0, channel 0), so they can't collide.
-  Channel 8 would: it maps to low-speed channel 0.
+- Motor PWM runs at 20 kHz, on all four driver inputs. The original asked for 8000 Hz at 16-bit
+  resolution, which the hardware cannot do; core 1.0.6 silently ran it at about 1220 Hz instead.
+  See [Motor driver](#motor-driver).
+- Explicit PWM channels: 0 to 3 for the motors, 4 for the LED. The core maps channels 0 to 7 to the
+  ESP32's high-speed LEDC group, while the camera XCLK uses the low-speed group (timer 0, channel 0),
+  so they can't collide. Channel 8 would: it maps to low-speed channel 0.
 - Camera config is zero-initialised and uses `grab_mode` and `fb_location` (`CAMERA_GRAB_LATEST`
   for lower latency when PSRAM is present). Uses the renamed `pin_sccb_*` fields.
 - Removes the `dl_lib` dependency, which no longer exists in core 3.x. `/capture` now returns the
@@ -85,26 +86,54 @@ The pinout and the controls are the same as upstream v2.3.
 | Part | Notes |
 |------|-------|
 | ESP32-CAM (AI-Thinker) with OV2640 | Default target. WROVER boards need pin changes, see below |
-| MX1508 dual DC motor driver | Recommended by upstream over the older servo/ESC variant |
+| DRV8833 dual DC motor driver module | 2.7 to 10.8 V. Upstream used an MX1508, see [Motor driver](#motor-driver) |
 | 2× N20 gear motors | Tracks |
 | USB-to-serial adapter, or an ESP32-CAM-MB "programmer" board | For flashing. The ESP32-CAM has no USB port |
 | Power | For example a 1S LiPo with a 5 V booster. See the Pilot Hobbies manual |
 
-### Wiring (ESP32-CAM → MX1508)
+### Wiring (ESP32-CAM → DRV8833)
 
-| ESP32-CAM GPIO | MX1508 | Function |
+| ESP32-CAM GPIO | DRV8833 | Function |
 |--------|--------|----------|
 | GPIO12 | IN1 | Left motor forward (PWM) |
-| GPIO13 | IN2 | Left motor reverse |
+| GPIO13 | IN2 | Left motor reverse (PWM) |
 | GPIO15 | IN3 | Right motor forward (PWM) |
-| GPIO14 | IN4 | Right motor reverse |
+| GPIO14 | IN4 | Right motor reverse (PWM) |
+| GPIO2  | EEP | Driver sleep: low sleeps, high runs |
 | GPIO4  | (on-board) | Flash LED, used as headlights |
 
-Power the ESP32-CAM and the MX1508 from 5 V with a **common ground**. If a track spins the wrong
-way, swap that motor's two wires on the MX1508 output.
+The left motor goes on OUT1/OUT2, the right one on OUT3/OUT4. If a track spins the wrong way, swap
+that motor's two wires.
+
+**The sleep pin needs two changes on the module**, so the motors can't move while the ESP32 starts:
+
+1. **Open the J1 bridge** ("en"), which ties EEP to VCC, the battery's voltage, to keep the driver
+   always on. Check with a meter, with nothing powered: EEP must no longer show a connection to
+   VCC. If it still does, wiring it to GPIO2 puts the battery voltage on the ESP32 and destroys it.
+2. **Add a resistor from EEP to GND**, 4.7 to 10 kΩ. While the ESP32 starts, no firmware runs: the
+   resistor keeps the driver asleep, its outputs off, until the firmware has set the motor inputs
+   low and wakes it. GPIO2 low is also what flashing over USB needs.
+
+Give the ESP32-CAM and the DRV8833 a **common ground**. Put a large capacitor (a few hundred µF or
+more) across the DRV8833's VCC and GND, close to it.
 
 To change the pins, edit the `Motor*` and `LEDPIN` constants near the top of
 `sketchbook/Scout32MX1508/Scout32MX1508.ino`.
+
+### Motor driver
+
+The firmware drives the DRV8833 in `motors.cpp`:
+
+- **PWM at 20 kHz.** Small motors like the N20 react fast: at 1 kHz, each pulse was long enough for
+  the current to climb to the motor's stall current, whatever the speed.
+- **Both directions alike.** Forward holds IN1 high and pulses IN2, so the motor alternates between
+  driving and braking; reverse is the mirror image. The speed follows the duty.
+- **The driver sleeps** until the firmware has set the motor inputs, and again before a restart.
+
+**About the MX1508:** upstream used one, and its inputs work the same way, so the firmware drives it
+too (leave the sleep pin unconnected). But most boards sold as MX1508 carry a **TC1508A**, rated
+for **7.2 V at most**: one burnt on a 9 V battery. Check the chip's marking. They also have no
+sleep pin, so a motor can turn while the ESP32 starts.
 
 ## Configure
 

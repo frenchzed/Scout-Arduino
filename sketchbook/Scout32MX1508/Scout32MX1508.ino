@@ -6,11 +6,12 @@ I recommend this new motor driver variation over the older ESC / Modified Servo 
 The motor driver approach is cheaper and less prone to drift and calibration errors.
 Version 2.2 is still included for use with Servos and ESCs.
 
-MX1508 Changes to Pinout:
-GPIO12 - IN1 - Left FWD PWM
-GPIO15 - IN3 - Right FWD PWM
+DRV8833 pinout (motors.cpp):
+GPIO12 - IN1 - Left FWD
 GPIO13 - IN2 - Left REV
+GPIO15 - IN3 - Right FWD
 GPIO14 - IN4 - Right REV
+GPIO2  - EEP - Driver sleep, with a resistor to ground (4.7 to 10 kOhm) and the module's J1 bridge opened
 
 Updates since 2.2
 - Uses 2 less PWM channels, freeing up channels for servos and such.
@@ -19,7 +20,7 @@ Updates since 2.2
 Updates since 2.3
 - Ported to ESP32 Arduino core 3.x (no longer compiles with 1.0.6).
 - New LEDC API: ledcAttachChannel() / ledcWrite() by pin.
-- Motor PWM at 1000 Hz (16-bit cannot do 8000 Hz; 1.0.6 silently ran at ~1220 Hz).
+- Motor PWM at 1000 Hz (16-bit cannot do 8000 Hz; 1.0.6 silently ran at ~1220 Hz). Now 20 kHz, see below.
 - Camera config zero-initialised, uses grab_mode / fb_location, dropped dl_lib dependency.
 - Resolution slider mapped to frame sizes by name, as core 3.x renumbered them. Camera starts at CIF so buffers fit.
 - Motor control centralised in setMotors().
@@ -61,6 +62,8 @@ Updates since 2.3
 - The page restarts the video after the Wi-Fi drops.
 - Moves to a stronger access point of the network when the signal gets weak.
 - The motor pins are set up first at boot, before the camera, instead of after it.
+- Drives a DRV8833 instead of an MX1508 (motors.cpp): PWM at 20 kHz instead of 1 kHz, on both inputs, so both
+  directions drive the same way. The driver sleeps until the firmware has set its inputs, and before a restart.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
@@ -152,13 +155,14 @@ String savedStringSetting(const char *key, const char *fallback);
 void checkNewFirmware();
 extern int lights; // Headlight brightness, defined in app_server.cpp
 
-//Define Motor Driver GPIO Pins
+//Define Motor Driver GPIO Pins, for the DRV8833 (motors.cpp)
 //These definitions work on WROVER as-is
 //WROVER GPIO 12,14 for forward and 32,33 for reverse may look neater
-extern const int MotorLeftForward = 12; // LF GPIO Pin
-extern const int MotorRightForward = 15; // RF GPIO Pin
-extern const int MotorLeftReverse = 13; // LR GPIO Pin
-extern const int MotorRightReverse = 14; // RR GPIO Pin
+extern const int MotorLeftForward = 12; // LF GPIO Pin, IN1
+extern const int MotorRightForward = 15; // RF GPIO Pin, IN3
+extern const int MotorLeftReverse = 13; // LR GPIO Pin, IN2
+extern const int MotorRightReverse = 14; // RR GPIO Pin, IN4
+extern const int MotorSleepPin = 2; // EEP (nSLEEP): the driver runs while it's high. WROVER: not with the LED on GPIO2
 
 //Define LED GPIO Pin
 extern const int LEDPIN = 4; // ESP32-CAM Integrated LED on GPIO4 - WROVER change to GPIO2
@@ -166,23 +170,10 @@ extern const int LEDPIN = 4; // ESP32-CAM Integrated LED on GPIO4 - WROVER chang
 //PWM Channels
 //Channels 0-7 are the ESP32's high-speed LEDC group, the camera XCLK uses the low-speed group
 //(LEDC_TIMER_0 / LEDC_CHANNEL_0), so they can't collide. Avoid channel 8: it maps to low-speed channel 0.
-const int MotorLeftPWM = 2; // Left Motor PWM Channel
-const int MotorRightPWM = 3; // Right Motor PWM Channel
+//The motors use channels 0 to 3 (motors.cpp).
 const int LEDPWM = 4; // LED PWM Channel
 
-//Motor PWM frequency. 16-bit resolution caps this at ~1220 Hz (80 MHz / 2^16),
-//which is what the old 1.0.6 core silently ran at when asked for 8000 Hz.
-const int MotorPWMFreq = 1000;
-
-void initMotor() // Here we setup PWM, and attach it to physical pins.
-{
-  // Core 3.x: ledcWrite() now takes the GPIO pin instead of the channel.
-  ledcAttachChannel(MotorLeftForward, MotorPWMFreq, 16, MotorLeftPWM); // 16-bit resolution.
-  ledcAttachChannel(MotorRightForward, MotorPWMFreq, 16, MotorRightPWM); // 16-bit resolution.
-  ledcAttachChannel(LEDPIN, 5000, 8, LEDPWM); // 5000 hz PWM, 8-bit resolution.
-  pinMode(MotorLeftReverse, OUTPUT);
-  pinMode(MotorRightReverse, OUTPUT);
-}
+void initMotors(); // motors.cpp
 
 // Wi-Fi state, shown on the web page
 String wifiHome; // Network to join, empty if none
@@ -325,7 +316,9 @@ void setup()
   setCpuFrequencyMhz(80);
   // The motor pins first, set low: until then they float, held only by the chip's and the board's pull resistors,
   // which can turn a motor on. Not after the camera, as before, which takes a while to start.
-  initMotor(); // And the LED
+  initMotors();
+  // Core 3.x: ledcWrite() now takes the GPIO pin instead of the channel.
+  ledcAttachChannel(LEDPIN, 5000, 8, LEDPWM); // 5000 hz PWM, 8-bit resolution.
   // Memory requests of 64 bytes and more go to PSRAM, not just those of 4 KB and more: the web server's buffers,
   // the network's while streaming, Bluetooth's. Internal memory is short with the camera and Bluetooth on: this
   // leaves about 50 KB free instead of 30, and a stream takes about 8 KB of it instead of 16. What has to be in

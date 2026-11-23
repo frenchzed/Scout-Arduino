@@ -1,9 +1,6 @@
-// Import Motor Definitions from ino
-extern const int MotorLeftForward; // LF GPIO Pin
-extern const int MotorRightForward; // RF GPIO Pin
-extern const int MotorLeftReverse; // LR GPIO Pin
-extern const int MotorRightReverse; // RR GPIO Pin
+// Import Definitions from ino
 extern const int LEDPIN; // LED GPIO Pin
+void driveMotors(int left, int right); // motors.cpp
 
 // Motor PWM duty, out of 65536: speed is the page's speed setting (0-8) times endpoint, so 8 is about 98 %.
 int endpoint = 8000;
@@ -197,15 +194,10 @@ state actstate = stp;
 bool motorsRunning = false;
 std::mutex motorLock; // Serialises commands (httpd task) with the failsafe (loop task)
 
-// Drive both motors through the MX1508. Values go from -65536 (full reverse) to 65536 (full forward).
-// Forward: PWM on the forward pin, reverse pin low.
-// Reverse: reverse pin high and inverted PWM on the forward pin, so the drive time is still |value|/65536.
+// Drive both motors (motors.cpp). Values go from -65536 (full reverse) to 65536 (full forward).
 static void setMotors(int left, int right)
 {
-  ledcWrite(MotorLeftForward, left < 0 ? 65536 + left : left);
-  ledcWrite(MotorRightForward, right < 0 ? 65536 + right : right);
-  digitalWrite(MotorLeftReverse, left < 0);
-  digitalWrite(MotorRightReverse, right < 0);
+  driveMotors(left, right);
   motorsRunning = left != 0 || right != 0;
 }
 

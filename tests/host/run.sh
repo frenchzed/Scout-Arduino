@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds and runs the host tests (test.cpp) with g++. Needs g++ (C++17) and python3, which checks the JSON.
+# Builds and runs the host tests (test.cpp and motors_test.cpp) with g++. Needs g++ (C++17) and python3, which checks the JSON.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 sketch="$here/../../sketchbook/Scout32MX1508"
@@ -14,3 +14,6 @@ grep -q "^void checkFailsafe" "$build/app_server_part.cpp" || { echo "Couldn't c
 cp "$sketch/web_files.h" "$build/"
 g++ -std=c++17 -DOTA_PASSWORD='"s3cret-pw"' -I"$here/stubs" -I"$build" "$here/test.cpp" -o "$build/test"
 "$build/test"
+# motors.cpp on its own
+g++ -std=c++17 -I"$here/stubs" "$here/motors_test.cpp" "$sketch/motors.cpp" -o "$build/motors_test"
+"$build/motors_test"

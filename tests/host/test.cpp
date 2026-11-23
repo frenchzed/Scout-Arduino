@@ -25,8 +25,9 @@ int restarts=0, timerStarts=0; void esp_restart(){restarts++;}
 int esp_timer_create(const esp_timer_create_args_t*a, esp_timer_handle_t*t){ if(!a->callback) abort(); lastTimerCb=a->callback; *t=(void*)1; return 0;}
 int esp_timer_start_once(esp_timer_handle_t, unsigned long long us){ lastTimerUs=us; timerStarts++; return 0;}
 SerialT Serial; unsigned long now=0; unsigned long millis(){return now;}
-std::map<int,uint32_t> pins; void ledcWrite(int p,uint32_t d){pins[p]=d;} void digitalWrite(int p,int v){pins[1000+p]=v;}
-const int MotorLeftForward=12, MotorRightForward=15, MotorLeftReverse=13, MotorRightReverse=14, LEDPIN=4;
+std::map<int,uint32_t> pins; void ledcWrite(int p,uint32_t d){pins[p]=d;}
+const int LEDPIN=4;
+int driveL=0, driveR=0, drives=0; void driveMotors(int l,int r){driveL=l; driveR=r; drives++;} // motors.cpp, see motors_test.cpp
 static int sfs(sensor_t*s,framesize_t f){s->status.framesize=f;return 0;}
 static int sq(sensor_t*s,int q){s->status.quality=q;return 0;}
 static int sb(sensor_t*s,int v){s->status.brightness=v;return 0;} static int sc(sensor_t*s,int v){s->status.contrast=v;return 0;}
@@ -76,7 +77,7 @@ httpd_req_t ctl(const char*var,const char*val,const char*tok=nullptr){ httpd_req
 std::string status(){ httpd_req_t r{}; r.query=std::string("token=")+token; status_handler(&r); return r.body; }
 // Simulated boot: globals back to their initial values, camera as setup() leaves it, then loadSettings()
 void boot(){ speed=8*endpoint; trim=0; lights=0; rotation=0; mirror=0; carcommand=5; actstate=stp; settings=Preferences(); settingsOpen=false;
-  cam={PIXFORMAT_JPEG,{FRAMESIZE_QVGA,10,0,1,1,1,1},sfs,sq,sb,sc,ss,sh,sv}; pins.clear(); loadSettings(); }
+  cam={PIXFORMAT_JPEG,{FRAMESIZE_QVGA,10,0,1,1,1,1},sfs,sq,sb,sc,ss,sh,sv}; pins.clear(); drives=0; loadSettings(); }
 httpd_req_t post(std::string body, int timeouts=0, const char*tok=nullptr){ httpd_req_t r{}; r.query=std::string("token=")+(tok?tok:token); r.reqbody=body; r.content_len=body.size(); r.timeouts=timeouts; settings_handler(&r); return r; }
 #include <string>
 static bool jsonValid(const std::string&j){ std::string cmd="python3 -c 'import json,sys; json.loads(sys.stdin.read())' <<'XEOF'\n"+j+"\nXEOF"; return system(cmd.c_str())==0; }
@@ -134,8 +135,8 @@ int main(){
   ctl("rotation","180");
   int w=nvsWrites; size_t n=nvs.size();
   CHECK(ctl("car","1").code==200); CHECK(nvsWrites==w && nvs.size()==n && carcommand==1);
-  CHECK(pins[12]==(uint32_t)(3*endpoint+(-8192))); // speed 3 with trim -1024 on the left
-  ctl("speed","4"); CHECK(pins[12]==(uint32_t)(4*endpoint-8192)); // applied while moving, still works
+  CHECK(driveL==3*endpoint+(-8192)); // speed 3 with trim -1024 on the left
+  ctl("speed","4"); CHECK(driveL==4*endpoint-8192); // applied while moving, still works
   ctl("car","5");
   CHECK(ctl("bogus","1").code==500); CHECK(nvs.count("bogus")==0);
   CHECK(ctl("speed","1","ffffffffffffffffffffffffffffffff").code==403); CHECK(nvs["speed"]==4);
@@ -146,7 +147,7 @@ int main(){
   CHECK(cam.status.quality==40 && cam.status.framesize==FRAMESIZE_QCIF);
   CHECK(cam.status.brightness==2 && cam.status.contrast==-2 && cam.status.saturation==0);
   CHECK(cam.status.vflip==0 && cam.status.hmirror==1); // Rotation 180 and mirrored
-  CHECK(pins.count(12)==0); // motors not started by speed/trim
+  CHECK(drives==0); // motors not started by speed/trim
   printf("%s\n",status().c_str());
   CHECK(noHealth(status())=="{\"camera\":1,\"framesize\":2,\"quality\":40,\"brightness\":2,\"contrast\":-2,\"saturation\":0,\"mirror\":1,\"speed\":4,\"trim\":-1024,\"rotation\":180,\"wifi\":\"ap\",\"ssid\":\"\",\"apName\":\"Scout32\",\"hostname\":\"Scout32\",\"appassSet\":0,\"pagepassSet\":0,\"firmware\":\"fedcba9876543210\",\"controllers\":[],\"pairing\":0,\"flash\":200}");
   printf("-- out of range values in flash are clamped\n");
@@ -300,10 +301,9 @@ void authTests(){
   printf("-- sketch default\n"); nvsStr.erase("page_pass"); CHECK(savedStringSetting("page_pass","sketchpw1")=="sketchpw1");
 }
 
-// Signed motor drive as setMotors() wrote it: forward pin PWM, reverse pin high means inverted PWM
-static int motor(int fwdPin, int revPin){ int pwm=pins[fwdPin]; return pins[1000+revPin] ? pwm-65536 : pwm; }
-static int L(){ return motor(MotorLeftForward, MotorLeftReverse); }
-static int R(){ return motor(MotorRightForward, MotorRightReverse); }
+// Motor drives as setMotors() set them
+static int L(){ return driveL; }
+static int R(){ return driveR; }
 void controllerTests(){
   printf("-- controllers: driving\n");
   boot(); ctl("speed","8"); ctl("trim","0"); now=100000; heartbeat=now; controllerDriving=false;
