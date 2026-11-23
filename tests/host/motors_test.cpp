@@ -23,6 +23,11 @@ gpio_dev_t GPIO; std::map<int,int> outLevel, matrix, func;
 void gpio_ll_set_level(gpio_dev_t*, uint32_t p, uint32_t v){ outLevel[p]=v; }
 void gpio_ll_matrix_out_default(gpio_dev_t*, uint32_t p){ matrix[p]=1; }
 void gpio_ll_func_sel(gpio_dev_t*, uint8_t p, uint32_t f){ func[p]=f; }
+#include "esp_private/periph_ctrl.h"
+void periph_module_reset(periph_module_t m){ events.push_back(m==PERIPH_LEDC_MODULE ? "reset ledc" : "reset ?"); }
+arduino_panic_handler_t panicHandler=nullptr; void set_arduino_panic_handler(arduino_panic_handler_t h, void*){ panicHandler=h; }
+#include "esp_brownout.h"
+brownout_callback_t brownoutHandler=nullptr; int esp_brownout_register_callback(brownout_callback_t c){ brownoutHandler=c; return 0; }
 void GpioEnableReg::operator=(uint32_t mask){ std::string e="enable"; for(int p=0;p<32;p++) if(mask>>p&1) e+=" "+std::to_string(p); events.push_back(e); }
 SerialT Serial; unsigned long millis(){ return 0; }
 // The ramp's timer: tick() is one period of it
@@ -49,8 +54,10 @@ static int settle(){ int steps=0, l=left(), r=right(); bool smooth=true;
 int main(){
   printf("-- init\n");
   initMotors();
-  CHECK(events.size()>0 && events[0]=="enable 12 13 14 15"); // first, and all four outputs in one write
-  for(int p: {12,13,14,15}) CHECK(outLevel.count(p) && outLevel[p]==0 && matrix[p]==1 && func[p]==2); // low, plain GPIO
+  CHECK(events.size()>2 && events[0]=="enable 2 12 13 14 15"); // first, the inputs and the sleep pin, in one write
+  CHECK(events[1]=="reset ledc"); // then the PWM channels' duty, which survives a crash restart
+  for(int p: {2,12,13,14,15}) CHECK(outLevel.count(p) && outLevel[p]==0 && matrix[p]==1 && func[p]==2); // low, plain GPIO
+  CHECK(panicHandler!=nullptr && brownoutHandler!=nullptr);
   CHECK(attached.size()==4);
   const int order[]={12,13,15,14};
   for(int i=0;i<4;i++) CHECK(attached[i].pin==order[i] && attached[i].freq==20000 && attached[i].bits==11 && attached[i].channel==i);
@@ -89,6 +96,14 @@ int main(){
   driveMotors(65536, 65536); timerCb(nullptr); events.clear(); // while ramping
   shutdownHandler();
   CHECK(inputs(12,13,0,0) && inputs(14,15,0,0) && level[2]==LOW && events.back()=="pin 2=0" && !timerOn); // at once
+
+  printf("-- crash, brownout\n");
+  for(int i=0;i<2;i++){
+    driveMotors(65536, 65536); settle(); outLevel.clear(); matrix.clear(); events.clear(); // driving, from PWM
+    if(i==0) panicHandler(nullptr, nullptr); else brownoutHandler();
+    for(int p: {2,12,13,14,15}) CHECK(outLevel.count(p) && outLevel[p]==0 && matrix[p]==1); // all off PWM, low
+    CHECK(events.size()==1 && events[0]=="enable 2 12 13 14 15");
+  }
 
   printf("%d/%d checks passed\n",checks-fails,checks); return fails!=0;
 }

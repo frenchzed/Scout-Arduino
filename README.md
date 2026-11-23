@@ -147,6 +147,8 @@ The firmware drives the DRV8833 in `motors.cpp`:
   driving and braking; reverse is the mirror image. The speed follows the duty.
 - **The motor pins go low together** at boot, so no motor drives in between. With the optional sleep
   pin, the driver also sleeps until then, and again before a restart.
+- **A crash or a brownout stops the motors at once.** Either restarts the ESP32 without stopping its
+  PWM, so the motors used to keep driving through the restart, about 1.4 s after a crash.
 - **Speed changes ramp**, from stopped to full speed in 0.3 s, and from full forward to full reverse
   in 0.6 s. Starting, stopping or reversing at once draws the motors' stall current, which can make
   the battery's voltage drop and the ESP32 restart. Stopping brakes the motors to a stop, then

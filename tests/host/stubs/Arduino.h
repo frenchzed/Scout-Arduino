@@ -21,6 +21,8 @@ void digitalWrite(int pin, int v);
 #define OUTPUT 3
 void pinMode(int pin, int mode);
 bool ledcAttachChannel(uint8_t pin, uint32_t freq, uint8_t resolution, uint8_t channel);
+struct arduino_panic_info_t; typedef void (*arduino_panic_handler_t)(arduino_panic_info_t *info, void *arg);
+void set_arduino_panic_handler(arduino_panic_handler_t handler, void *arg);
 struct SerialT { void println(const char*s){printf("  [serial] %s\n",s);} template<class...A> void printf(const char*f,A...a){::printf("  [serial] ");::printf(f,a...);} };
 extern SerialT Serial;
 

@@ -13,9 +13,14 @@
 // The driver's sleep pin (EEP on the module) is optional. Wired to MotorSleepPin, with the module's J1 bridge cut and a
 // resistor to ground, the driver sleeps, its outputs off, while the ESP32 starts. initMotors() wakes it once the inputs
 // are low. It sleeps again before a restart. Unconnected, the pin drives nothing.
+//
+// A crash or a brownout restarts the ESP32 without stopping the PWM: the motor pins go low as it starts.
 #include "Arduino.h"
+#include "esp_attr.h"
+#include "esp_brownout.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "esp_private/periph_ctrl.h"
 #include "hal/gpio_ll.h"
 #include "soc/io_mux_reg.h"
 #include <mutex>
@@ -90,24 +95,52 @@ static void sleepMotors()
   digitalWrite(MotorSleepPin, LOW);
 }
 
+// The motor inputs and the sleep pin, for allLow(). In internal RAM, which the crash handler can always read.
+static DRAM_ATTR uint8_t lowPins[5];
+static DRAM_ATTR uint32_t lowMask;
+
+// Sets the motor inputs and the sleep pin low together, whatever drove them: their GPIO's own output, not PWM. One pin
+// at a time, a motor would drive between its two pins (ledcAttachChannel() takes about 130 us per pin). Register
+// writes only, from internal RAM, so it also works in the crash handler, where the flash may be unreadable.
+static void IRAM_ATTR allLow()
+{
+  for (uint8_t pin : lowPins) {
+    gpio_ll_set_level(&GPIO, pin, 0); // Its output, once enabled
+    gpio_ll_matrix_out_default(&GPIO, pin); // Instead of PWM: low now if the output was on
+  }
+  GPIO.enable_w1ts = lowMask; // The outputs that were off, all at once. GPIO 0 to 31: the pins must be in this range
+}
+
+static void IRAM_ATTR onCrash(arduino_panic_info_t *, void *)
+{
+  allLow();
+}
+
 void initMotors()
 {
-  const int pins[] = {MotorLeftForward, MotorLeftReverse, MotorRightForward, MotorRightReverse};
-  // All four pins low at the same time, before PWM takes them over. Until then, the ESP32 pulls GPIO 14 and 15 up
-  // (the right motor brakes) and GPIO 12 and 13 down (the left one coasts). One pin at a time, a motor would drive
-  // between its two pins: ledcAttachChannel() takes about 130 us per pin.
-  uint32_t mask = 0;
-  for (int pin : pins) {
-    gpio_ll_set_level(&GPIO, pin, 0); // Its output, once enabled
-    gpio_ll_matrix_out_default(&GPIO, pin);
-    gpio_ll_func_sel(&GPIO, pin, PIN_FUNC_GPIO);
-    mask |= 1UL << pin;
+  // At power-on, until now, the ESP32 pulls GPIO 14 and 15 up (the right motor brakes) and GPIO 12 and 13 down (the
+  // left one coasts). After a crash or a brownout, the PWM may still be on: those restart the ESP32 without resetting
+  // its PWM or its pins (see below).
+  const int lows[] = {MotorLeftForward, MotorLeftReverse, MotorRightForward, MotorRightReverse, MotorSleepPin};
+  for (int i = 0; i < 5; i++) {
+    lowPins[i] = lows[i];
+    lowMask |= 1UL << lows[i];
+    gpio_ll_func_sel(&GPIO, lows[i], PIN_FUNC_GPIO);
   }
-  GPIO.enable_w1ts = mask; // All the outputs at once. GPIO 0 to 31: the motor pins must be in this range
+  allLow();
+  // The PWM channels also keep their duty through those: ledcAttachChannel() would put it back on each pin, for 15 to
+  // 110 us. Reset, they start at 0.
+  periph_module_reset(PERIPH_LEDC_MODULE);
+  // A crash or a brownout left the motors driving through the crash report and the restart, until this function,
+  // 1.4 s in all (logic analyzer, after a crash). Now the pins go low as either starts.
+  set_arduino_panic_handler(onCrash, NULL);
+  esp_brownout_register_callback(allLow);
+
+  const int pins[] = {MotorLeftForward, MotorLeftReverse, MotorRightForward, MotorRightReverse};
   for (int i = 0; i < 4; i++) {
     // LEDC channels 0 to 3, sharing one timer. See the PWM channels in the sketch.
     ledcAttachChannel(pins[i], PwmFreq, PwmBits, i);
-    ledcWrite(pins[i], 0); // ledcAttachChannel() keeps the duty the channel already had
+    ledcWrite(pins[i], 0); // ledcAttachChannel() keeps the duty the channel already had (none, since the reset)
   }
   esp_timer_create_args_t args = {};
   args.callback = rampTick;
