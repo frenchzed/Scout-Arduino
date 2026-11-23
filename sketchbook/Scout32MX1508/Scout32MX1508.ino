@@ -60,6 +60,7 @@ Updates since 2.3
 - Joins the strongest access point of the network, not the first one found.
 - The page restarts the video after the Wi-Fi drops.
 - Moves to a stronger access point of the network when the signal gets weak.
+- The motor pins are set up first at boot, before the camera, instead of after it.
 
 Note about WROVER Boards:
 You will need to change pin definitions for the camera to function.
@@ -322,6 +323,9 @@ void setup()
   // 80 MHz, the lowest the Wi-Fi works at, saves power: the CPU is mostly idle (a few % load). It replaces the
   // board's "CPU Frequency" option. The bus stays at 80 MHz, so the motor PWM and the camera clock don't change.
   setCpuFrequencyMhz(80);
+  // The motor pins first, set low: until then they float, held only by the chip's and the board's pull resistors,
+  // which can turn a motor on. Not after the camera, as before, which takes a while to start.
+  initMotor(); // And the LED
   // Memory requests of 64 bytes and more go to PSRAM, not just those of 4 KB and more: the web server's buffers,
   // the network's while streaming, Bluetooth's. Internal memory is short with the camera and Bluetooth on: this
   // leaves about 50 KB free instead of 30, and a stream takes about 8 KB of it instead of 16. What has to be in
@@ -392,9 +396,6 @@ void setup()
     s->set_gainceiling(s, (gainceiling_t)2);  // 0 to 6
   }
 
-  
-  // Initialize Motor and LED Drivers
-  initMotor();
   
   startWiFi();
 
