@@ -65,6 +65,7 @@ Updates since 2.3
 - Drives a DRV8833 instead of an MX1508 (motors.cpp): PWM at 20 kHz instead of 1 kHz, on both inputs, so both
   directions drive the same way. The driver sleeps until the firmware has set its inputs, and before a restart.
 - The motors' voltage is capped (MotorMaxPercent), so motors rated below the battery's voltage don't overheat.
+  It can also be set in local_config.h (MOTOR_MAX_PERCENT), for a build of your own.
 - Speed changes ramp, from stopped to full in 0.3 s, so the motors don't draw their stall current.
 - The brownout detector is on again: a sagging supply restarts the Scout cleanly, before it can corrupt the flash,
   and the page shows "brownout" as the reason.
@@ -168,7 +169,16 @@ extern const int MotorSleepPin = 2; // EEP (nSLEEP): the driver runs while it's 
 
 //The most of the battery's voltage the motors get, in %: their rated voltage / the battery's, at most 100.
 //6 V motors on a 9 V battery: 66. Full speed on the page is this.
-extern const int MotorMaxPercent = 66;
+//To build with another value without changing this file, put it in local_config.h (git ignores it):
+//  #define MOTOR_MAX_PERCENT 50
+#if __has_include("local_config.h")
+#include "local_config.h"
+#endif
+#ifndef MOTOR_MAX_PERCENT
+#define MOTOR_MAX_PERCENT 66
+#endif
+static_assert(MOTOR_MAX_PERCENT > 0 && MOTOR_MAX_PERCENT <= 100, "MOTOR_MAX_PERCENT goes from 1 to 100");
+extern const int MotorMaxPercent = MOTOR_MAX_PERCENT;
 
 //Define LED GPIO Pin
 extern const int LEDPIN = 4; // ESP32-CAM Integrated LED on GPIO4 - WROVER change to GPIO2

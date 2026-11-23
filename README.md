@@ -137,6 +137,8 @@ The firmware drives the DRV8833 in `motors.cpp`:
   `sketchbook/Scout32MX1508/Scout32MX1508.ino`: the motors' rated voltage divided by the
   battery's, in %. It's 66 for 6 V motors on a 9 V battery; use 71 on a 2S LiPo (8.4 V full), and
   100 if the motors are rated for the battery's voltage. Speed 8 on the page is this cap.
+  To build with another value without changing the sketch, put it in
+  `sketchbook/Scout32MX1508/local_config.h`, which git ignores: `#define MOTOR_MAX_PERCENT 50`.
 
 **About the MX1508:** upstream used one, and its inputs work the same way, so the firmware drives it
 too (leave the sleep pin unconnected). But most boards sold as MX1508 carry a **TC1508A**, rated
