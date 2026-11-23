@@ -10,9 +10,9 @@
 // Speed changes ramp, from stopped to full in RampMs, so starts, stops and reversals don't draw the stall current,
 // nor make the battery's voltage drop. Stopping brakes the motors down to stopped, then coasts.
 //
-// The driver's sleep pin (EEP on the module, its J1 bridge opened) has a resistor to ground, so the driver sleeps, its
-// outputs off, while the ESP32 starts. initMotors() wakes it once the inputs are low. It sleeps again before a
-// restart.
+// The driver's sleep pin (EEP on the module) is optional. Wired to MotorSleepPin, with the module's J1 bridge cut and a
+// resistor to ground, the driver sleeps, its outputs off, while the ESP32 starts. initMotors() wakes it once the inputs
+// are low. It sleeps again before a restart. Unconnected, the pin drives nothing.
 #include "Arduino.h"
 #include "esp_system.h"
 #include "esp_timer.h"

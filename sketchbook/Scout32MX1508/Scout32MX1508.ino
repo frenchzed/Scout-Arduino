@@ -11,7 +11,7 @@ GPIO12 - IN1 - Left FWD
 GPIO13 - IN2 - Left REV
 GPIO15 - IN3 - Right FWD
 GPIO14 - IN4 - Right REV
-GPIO2  - EEP - Driver sleep, with a resistor to ground (4.7 to 10 kOhm) and the module's J1 bridge opened
+GPIO2  - EEP - Optional driver sleep: only with the module's J1 bridge cut and a resistor to ground (see the README)
 
 Updates since 2.2
 - Uses 2 less PWM channels, freeing up channels for servos and such.
@@ -63,7 +63,8 @@ Updates since 2.3
 - Moves to a stronger access point of the network when the signal gets weak.
 - The motor pins are set up first at boot, before the camera, instead of after it.
 - Drives a DRV8833 instead of an MX1508 (motors.cpp): PWM at 20 kHz instead of 1 kHz, on both inputs, so both
-  directions drive the same way. The driver sleeps until the firmware has set its inputs, and before a restart.
+  directions drive the same way. With its optional sleep pin wired, the driver sleeps until the firmware has set its
+  inputs, and before a restart.
 - The motors' voltage is capped (MotorMaxPercent), so motors rated below the battery's voltage don't overheat.
   It can also be set in local_config.h (MOTOR_MAX_PERCENT), for a build of your own.
 - The four motor pins go low together at boot. One at a time, a motor drove for about 130 us between its two pins.

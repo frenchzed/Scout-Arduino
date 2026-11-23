@@ -99,23 +99,40 @@ The pinout and the controls are the same as upstream v2.3.
 | GPIO13 | IN2 | Left motor reverse (PWM) |
 | GPIO15 | IN3 | Right motor forward (PWM) |
 | GPIO14 | IN4 | Right motor reverse (PWM) |
-| GPIO2  | EEP | Driver sleep: low sleeps, high runs |
+| GPIO2  | (EEP) | Optional driver sleep, see below. Leave EEP unconnected otherwise |
 | GPIO4  | (on-board) | Flash LED, used as headlights |
 
 The left motor goes on OUT1/OUT2, the right one on OUT3/OUT4. If a track spins the wrong way, swap
 that motor's two wires.
 
-**The sleep pin needs two changes on the module**, so the motors can't move while the ESP32 starts:
+**Leave EEP and ULT unconnected.** The module's J1 bridge ("en", closed as it comes) pulls EEP, the
+driver's sleep pin, up to VCC through 47 kΩ, so the driver is always on. ULT is its fault output.
 
-1. **Open the J1 bridge** ("en"), which ties EEP to VCC, the battery's voltage, to keep the driver
-   always on. Check with a meter, with nothing powered: EEP must no longer show a connection to
-   VCC. If it still does, wiring it to GPIO2 puts the battery voltage on the ESP32 and destroys it.
-2. **Add a resistor from EEP to GND**, 4.7 to 10 kΩ. While the ESP32 starts, no firmware runs: the
-   resistor keeps the driver asleep, its outputs off, until the firmware has set the motor inputs
-   low and wakes it. GPIO2 low is also what flashing over USB needs.
+While the ESP32 starts, before the firmware runs, the motor pins are only pulled by the ESP32. On a
+bare ESP32-CAM, at power-on, the left motor's two pins disagreed for 3 µs to 6 ms (a logic analyzer,
+two captures, four power-ups): too short to move the rover. After that, the left motor's pins are
+pulled low (it coasts) and the right motor's high (it brakes), until the firmware sets all four low
+together.
 
-Give the ESP32-CAM and the DRV8833 a **common ground**. Put a large capacitor (a few hundred µF or
-more) across the DRV8833's VCC and GND, close to it.
+**Optional: a sleep pin, so the driver stays off while the ESP32 starts.** It needs the J1 bridge cut,
+which you can't undo without soldering:
+
+1. **Cut the trace between J1's two pads.** Check with a meter, with nothing powered: EEP must no
+   longer show a connection to VCC. If it still does, wiring it to GPIO2 puts the battery's voltage
+   on the ESP32 and destroys it.
+2. **Wire EEP to GPIO2, with a resistor from EEP to GND.** The driver sleeps while EEP is below
+   0.5 V (DRV8833 datasheet), and the ESP32-CAM pulls GPIO2 high for the first milliseconds after
+   power-on, so the resistor has to win: at most about a fifth of the resistance between GPIO2 and
+   3V3, measured with nothing powered (4.7 kΩ against 47 kΩ). GPIO2 low is also what flashing
+   over USB needs.
+3. **Check it:** power the ESP32 with GPIO0 bridged to GND, which holds it in flash mode, and
+   measure EEP: below 0.5 V.
+
+The firmware drives GPIO2 either way: high once the motor inputs are low, low before a restart.
+
+Give the ESP32-CAM and the DRV8833 a **common ground**. If the ESP32 restarts when the motors start
+(the page shows "brownout" as the reason), add a capacitor of a few hundred µF across the DRV8833's
+VCC and GND, close to it.
 
 To change the pins, edit the `Motor*` and `LEDPIN` constants near the top of
 `sketchbook/Scout32MX1508/Scout32MX1508.ino`.
@@ -128,7 +145,8 @@ The firmware drives the DRV8833 in `motors.cpp`:
   the current to climb to the motor's stall current, whatever the speed.
 - **Both directions alike.** Forward holds IN1 high and pulses IN2, so the motor alternates between
   driving and braking; reverse is the mirror image. The speed follows the duty.
-- **The driver sleeps** until the firmware has set the motor inputs, and again before a restart.
+- **The motor pins go low together** at boot, so no motor drives in between. With the optional sleep
+  pin, the driver also sleeps until then, and again before a restart.
 - **Speed changes ramp**, from stopped to full speed in 0.3 s, and from full forward to full reverse
   in 0.6 s. Starting, stopping or reversing at once draws the motors' stall current, which can make
   the battery's voltage drop and the ESP32 restart. Stopping brakes the motors to a stop, then
@@ -136,7 +154,7 @@ The firmware drives the DRV8833 in `motors.cpp`:
 - **The motors' voltage is capped** by `MotorMaxPercent`, near the top of
   `sketchbook/Scout32MX1508/Scout32MX1508.ino`: the motors' rated voltage divided by the
   battery's, in %. It's 66 for 6 V motors on a 9 V battery; use 71 on a 2S LiPo (8.4 V full), and
-  100 if the motors are rated for the battery's voltage. Speed 8 on the page is this cap.
+  100 if the motors are rated for the battery's voltage. Speed 8 on the page gives 98 % of this cap.
   To build with another value without changing the sketch, put it in
   `sketchbook/Scout32MX1508/local_config.h`, which git ignores: `#define MOTOR_MAX_PERCENT 50`.
 
