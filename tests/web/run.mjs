@@ -154,11 +154,14 @@ async function startChrome() {
                                 // GitHub's Ubuntu runners don't allow Chrome's sandbox. Only there, on a throwaway machine.
                                 ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank'], {stdio: 'ignore'});
   chrome.on('exit', () => fs.rmSync(profile, {recursive: true, force: true}));
-  let targets;
-  for (let i = 0; i < 50 && !targets; i++) {
-    try { targets = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json(); } catch { await sleep(200); }
+  // Up to 30 seconds: on GitHub's runners, Chrome once took over the 10 seconds this used to wait
+  let page;
+  for (let i = 0; i < 150 && !page; i++) {
+    try { page = (await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json()).find(t => t.type === 'page'); } catch {}
+    if (!page) await sleep(200);
   }
-  ws = new WebSocket(targets.find(t => t.type === 'page').webSocketDebuggerUrl);
+  if (!page) throw new Error(`Chrome didn't answer on port ${CDP_PORT} within 30 seconds`);
+  ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise(r => { ws.onopen = r; });
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
