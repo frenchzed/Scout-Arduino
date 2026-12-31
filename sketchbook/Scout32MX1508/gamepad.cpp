@@ -55,6 +55,12 @@ static const int Slots = CONFIG_BLUEPAD32_MAX_DEVICES; // Controllers connected 
 // Sniff mode: the controller and the Scout talk every 10 to 15 ms instead of constantly, which leaves the radio
 // to Wi-Fi in between. Without it, Wi-Fi requests took up to 10 seconds while a controller was connected.
 static const uint16_t SniffMin = 16, SniffMax = 24; // In 0.625 ms units
+// Listening for a paired controller that turns on (page scan): 20 ms every 160 ms. With the ESP32's default,
+// 11.25 ms every 1.28 s, Wi-Fi took the radio while the video streamed, and controllers often gave up after
+// 45 seconds. Listening costs nothing while no controller is connected, but halves the video while one is,
+// so the Scout stops listening once all its slots are taken. Set once at boot: changing it after a
+// controller had connected left the video at half speed until a restart, even with the default put back.
+static const uint16_t ScanInterval = 256, ScanWindow = 32; // In 0.625 ms units
 
 // Paired controllers' addresses, saved as "controllers" in the "scout32" NVS namespace.
 // Only used from the Bluetooth task.
@@ -91,6 +97,17 @@ static void addPaired(const bd_addr_t addr)
     }
     bd_addr_copy(paired[pairedCount++], addr);
     prefs.putBytes("controllers", paired, pairedCount * sizeof(bd_addr_t));
+}
+
+// Listens for paired controllers only while one more can connect. Bluetooth task only.
+static void updateListening()
+{
+    int connected = 0;
+    for (int i = 0; i < Slots; i++) {
+        uni_hid_device_t *d = uni_hid_device_get_instance_for_idx(i);
+        if (d && uni_bt_conn_is_connected(&d->conn)) connected++;
+    }
+    gap_connectable_control(connected < Slots);
 }
 
 static bool isPairing()
@@ -160,6 +177,7 @@ static void onInitComplete()
     hci_add_event_handler(&hciEvents);
     uni_bt_stop_scanning_unsafe(); // Only while pairing
     uni_bt_allow_incoming_connections(true); // Paired controllers connect to the Scout
+    gap_set_page_scan_activity(ScanInterval, ScanWindow);
     btstack_run_loop_set_timer_handler(&signalTimer, measureSignals);
     measureSignals(&signalTimer);
     Serial.printf("Controllers: Bluetooth ready, %d paired\n", pairedCount);
@@ -190,6 +208,7 @@ static uni_error_t onReady(uni_hid_device_t *d)
     lastDirection[idx] = 0;
     if (gap_get_connection_type(d->conn.handle) == GAP_CONNECTION_ACL) // Bluetooth Classic
         gap_sniff_mode_enter(d->conn.handle, SniffMin, SniffMax, 4, 1);
+    updateListening();
     std::lock_guard<std::mutex> lock(stateLock);
     snprintf(names[idx], sizeof(names[idx]), "%.47s", d->name[0] ? d->name : bd_addr_to_str(d->conn.btaddr));
     signals[idx] = NoSignal;
@@ -206,6 +225,7 @@ static void onDisconnected(uni_hid_device_t *d)
         names[idx][0] = 0;
     }
     Serial.printf("Controllers: %s disconnected\n", d->name);
+    updateListening();
     lastDirection[idx] = 0;
     controllerDisconnected();
 }
