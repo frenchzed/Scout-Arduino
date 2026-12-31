@@ -139,7 +139,9 @@ function refreshHealth(){
 }
 document.getElementById('healthbox').addEventListener('toggle', function(){
   window.clearInterval(healthTimer); healthTimer = null;
-  if (this.open) {refreshHealth(); healthTimer = window.setInterval(refreshHealth, 1000);}
+  if (this.open) {refreshHealth(); healthTimer = window.setInterval(function(){
+    if (!document.getElementById('settings').hidden) {refreshHealth();}
+  }, 1000);}
 });
 //Bluetooth controllers. While pairing, the state is refreshed until a controller connects or the 60 seconds are over.
 function showControllers(st){
@@ -207,24 +209,49 @@ function updateFirmware(){
   msg.textContent = 'Uploading...';
   x.send(file);
 }
-//Full screen, for the video and the driving buttons. The 'full' class does the layout, so where the browser can't
-//make an element full screen (iPhones) it still fills the window. Leaving it with Escape removes the class too.
+//The page always fills the window. Where the browser can make it full screen too, hiding its own bars, a button does it.
+//iPhones can't, except for <video>: there, saving the page to the home screen opens it without them.
+if (document.fullscreenEnabled) {document.getElementById('fullscreen').hidden = false;}
 function toggleFullscreen(){
-  var drive = document.getElementById('drive');
-  if (document.body.classList.contains('full')) {
-    document.body.classList.remove('full');
-    if (document.fullscreenElement) {document.exitFullscreen().catch(function(e){});}
-    return;
-  }
-  document.body.classList.add('full');
-  if (drive.requestFullscreen) {drive.requestFullscreen().catch(function(e){});}
+  if (document.fullscreenElement) {document.exitFullscreen().catch(function(e){});}
+  else {document.documentElement.requestFullscreen().catch(function(e){});}
 }
-document.addEventListener('fullscreenchange', function(){ if (!document.fullscreenElement) {document.body.classList.remove('full');} });
+//Settings: a panel over the driving view
+function openSettings(){ document.getElementById('settings').hidden = false; }
+function closeSettings(){ document.getElementById('settings').hidden = true; }
+//Video only: the pads hide and the video fills the screen. Its button turns it on and off, and it turns on by
+//itself when a controller connects, off when the last one disconnects.
+var videoOnly = false;
+function setVideoOnly(on){
+  videoOnly = on;
+  document.getElementById('drive').classList.toggle('videoonly', on);
+  document.getElementById('videoonly').setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+var controllersConnected = 0;
+function followControllers(st){
+  var n = st.controllers.length;
+  if (n && !controllersConnected) {setVideoOnly(true);}
+  else if (!n && controllersConnected) {setVideoOnly(false);}
+  controllersConnected = n;
+}
+//With controllers in the firmware, the page checks every 3 seconds whether one is connected, while it shows the
+//driving view. The settings ask for the state themselves.
+function watchControllers(){
+  window.setInterval(function(){
+    if (document.hidden || !document.getElementById('settings').hidden) {return;}
+    fetch(document.location.origin+'/status?token='+token).then(checkResponse).then(function(r){return r.json();}).then(function(st){
+      if (st.controllers === undefined) {return;}
+      showControllers(st);
+      followControllers(st);
+    }).catch(function(e){});
+  }, 3000);
+}
 //Camera rotation, in quarter turns. The Scout saves it with the other settings, and its camera does the 180 degree
-//part: the page only turns the video by the remaining 90, when there is one, shrunk to fit the 4:3 frame.
+//part: the page only turns the video by the remaining 90, when there is one. The 'turned' class does it, and gives
+//the frame the upright video's shape, see style.css.
 var rotation = 0;
 function showRotation() {
-  source.style.transform = (rotation % 180) ? 'rotate(90deg) scale(0.75)' : 'rotate(0deg)';
+  document.getElementById('drive').classList.toggle('turned', rotation % 180 !== 0);
 }
 function rotateImg() {
   rotation += 90;
@@ -242,7 +269,7 @@ fetch(document.location.origin+'/status?token='+token).then(checkResponse).then(
   if (st.rotation !== undefined) {rotation = st.rotation; showRotation();}
   if (st.wifi !== undefined) {showWifi(st);}
   if (st.pagepassSet !== undefined) {showPagePassword(st);}
-  if (st.controllers !== undefined) {showControllers(st);}
+  if (st.controllers !== undefined) {showControllers(st); followControllers(st); watchControllers();}
   if (st.uptime !== undefined) {showHealth(st);}
   if (st.camera === 0) {noCamera();} else {startVideo();}
 }).catch(function(e){startVideo();}); // Status unavailable: try the video anyway

@@ -26,8 +26,9 @@ node tests/web/run.mjs wifi status  # some
 
 Serves `web/` from a mock rover and loads it in headless Chrome, then checks what the page shows and sends:
 the sliders and their saving, driving with the keys over the WebSocket or plain requests, reloading after a
-restart, the Wi-Fi, page password, firmware update, controller and status sections. Needs Node.js 22 or later
-and Chrome or Chromium (set `CHROME` to its path if it isn't found). It uses ports 18080 and 9333.
+restart, the settings panel, video only and full screen, the Wi-Fi, page password, firmware update, controller
+and status sections. Needs Node.js 22 or later and Chrome or Chromium (set `CHROME` to its path if it isn't
+found). It uses ports 18080 and 9333.
 
 Both print `FAIL` and what they got for each check that fails, end with the number of checks passed, and exit
 with an error if any failed.

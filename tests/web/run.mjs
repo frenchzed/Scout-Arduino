@@ -207,10 +207,14 @@ const tests = {
   async settings() {
     await load();
     const ui = await E(`({speed: speed.value, trim: trim.value, flash: flash.value, quality: quality.value, framesize: framesize.value,
-                          rotated: stream.style.transform})`);
+                          turned: drive.classList.contains('turned')})`);
     check('sliders show the saved settings', ui.speed === '5' && ui.trim === '-100' && ui.flash === '50' && ui.quality === '20' &&
           ui.framesize === '3', ui);
-    check('the saved rotation (270) is applied, the page doing the last 90', ui.rotated === 'rotate(90deg) scale(0.75)', ui.rotated);
+    check('the saved rotation (270) is applied, the page doing the last 90', ui.turned, ui);
+    const fit = await E(`(v => (s => ({vw: v.width, vh: v.height, sw: s.width, sh: s.height, dx: s.x - v.x, dy: s.y - v.y}))(
+                           stream.getBoundingClientRect()))(video.getBoundingClientRect())`);
+    check('the frame takes the upright video\'s shape, and the turned video fills it', Math.abs(fit.vh / fit.vw - 4 / 3) < 0.02 &&
+          Math.abs(fit.sw - fit.vw) < 1 && Math.abs(fit.sh - fit.vh) < 1 && Math.abs(fit.dx) < 1 && Math.abs(fit.dy) < 1, fit);
     check('the video starts, on the page\'s address', (await E(`stream.src`)) === (await E(`location.origin`)) + '/stream?token=' + scout.token);
     await E(`speed.value = 2; speed.dispatchEvent(new Event('change'))`);
     await E(`rotate.click()`);
@@ -222,16 +226,16 @@ const tests = {
     await sleep(300);
     check('changing them is sent', scout.requests(/var=brightness&val=2$/).length === 1 && scout.requests(/var=mirror&val=0$/).length === 1,
           scout.log);
-    await E(`picturebox.open = true; quality.scrollIntoView()`);
+    await E(`openSettings(); picturebox.open = true; quality.scrollIntoView()`);
     const q = await E(`(r => ({x: r.right - 3, y: r.y + r.height / 2}))(quality.getBoundingClientRect())`);
     for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', {type, ...q, button: 'left', clickCount: 1});
     await sleep(300);
     check('Quality is sharpest to the right (10)', scout.requests(/var=quality&val=10$/).length === 1, scout.log);
-    check('rotating sends the new rotation', scout.state.rotation === 0 && (await E(`stream.style.transform`)) === 'rotate(0deg)');
+    check('rotating sends the new rotation', scout.state.rotation === 0 && !(await E(`drive.classList.contains('turned')`)));
     await E(`rotate.click(); rotate.click()`);
     await sleep(300);
     check('at 180, the page doesn\'t turn the video, the camera does', scout.state.rotation === 180 &&
-          (await E(`stream.style.transform`)) === 'rotate(0deg)');
+          !(await E(`drive.classList.contains('turned')`)));
     noExceptions();
   },
 
@@ -294,7 +298,7 @@ const tests = {
     check('losing focus while driving stops', JSON.stringify(scout.cars()) === '[3,5]', scout.cars());
 
     scout.log = [];
-    await E(`wifibox.open = true; ssid.focus()`);
+    await E(`openSettings(); wifibox.open = true; ssid.focus()`);
     await key('keyDown', 'ArrowUp', 38);
     await sleep(400);
     await key('keyUp', 'ArrowUp', 38);
@@ -318,17 +322,58 @@ const tests = {
 
   async fullscreen() {
     await load();
-    await E(`fullscreen.click()`);
-    await sleep(300);
-    const on = await E(`({full: document.body.classList.contains('full'), pos: getComputedStyle(drive).position,
-                         fs: document.fullscreenElement === drive})`);
-    check('the button fills the screen with the video and the pads', on.full && on.pos === 'fixed', on);
-    await E(`fullscreen.click()`);
-    await sleep(300);
-    check('pressing it again goes back', !(await E(`document.body.classList.contains('full')`)) &&
-          (await E(`getComputedStyle(drive).position`)) === 'static');
-    await E(`document.body.classList.add('full'); document.dispatchEvent(new Event('fullscreenchange'))`);
-    check('leaving full screen another way (Escape) goes back too', !(await E(`document.body.classList.contains('full')`)));
+    const fill = await E(`(r => ({w: r.width, h: r.height, W: innerWidth, H: innerHeight, settings: settings.hidden}))(drive.getBoundingClientRect())`);
+    check('the driving view fills the window, the settings hidden', fill.w === fill.W && fill.h === fill.H && fill.settings, fill);
+    check('where the browser allows full screen, its button shows', !(await E(`fullscreen.hidden`)));
+    const click = () => cdp('Runtime.evaluate', {expression: 'fullscreen.click()', userGesture: true});
+    await click();
+    await sleep(500);
+    check('it makes the page full screen', await E(`document.fullscreenElement === document.documentElement`));
+    await click();
+    await sleep(500);
+    check('pressing it again goes back', await E(`document.fullscreenElement === null`));
+    noExceptions();
+  },
+
+  async videoOnly() {
+    await load({controllers: []});
+    const shown = () => E(`({only: drive.classList.contains('videoonly'), pressed: videoonly.getAttribute('aria-pressed'),
+                             pads: getComputedStyle(padfb).display !== 'none' && getComputedStyle(padlr).display !== 'none',
+                             fills: (r => r.width === innerWidth && r.height === innerHeight)(video.getBoundingClientRect())})`);
+    let s = await shown();
+    check('the pads show at first', !s.only && s.pads && s.pressed === 'false', s);
+    await E(`videoonly.click()`);
+    s = await shown();
+    check('the button hides them, and the video fills the screen', s.only && !s.pads && s.fills && s.pressed === 'true', s);
+    await E(`videoonly.click()`);
+    check('pressing it again brings them back', (await shown()).pads);
+    scout.state.controllers = [{name: 'Pad', rssi: 0}];
+    await sleep(3300);
+    check('a controller connecting turns video only on', (await shown()).only);
+    await E(`videoonly.click()`);
+    await sleep(3300);
+    check('the button still turns it off while it stays connected', !(await shown()).only);
+    scout.state.controllers = [];
+    await sleep(3300);
+    await E(`videoonly.click()`);
+    scout.state.controllers = [{name: 'Pad', rssi: 0}];
+    await sleep(3300);
+    scout.state.controllers = [];
+    await sleep(3300);
+    check('the controller disconnecting turns it off', !(await shown()).only);
+    await E(`openSettings()`);
+    const polls = scout.requests(/GET \/status/).length;
+    await sleep(3300);
+    check('with the settings open, the page doesn\'t check for controllers', scout.requests(/GET \/status/).length === polls);
+    check('the settings cover the driving view', await E(`(r => r.width === innerWidth && r.height === innerHeight)(settings.getBoundingClientRect())`));
+    await E(`closesettings.click()`);
+    check('and close', await E(`settings.hidden`));
+    await load({controllers: [{name: 'Pad', rssi: 0}]});
+    check('a controller already connected when the page opens: video only', (await shown()).only);
+    await load();
+    const polled = scout.requests(/GET \/status/).length;
+    await sleep(3300);
+    check('without controllers in the firmware, the page doesn\'t check', scout.requests(/GET \/status/).length === polled);
     noExceptions();
   },
 
@@ -491,7 +536,7 @@ const tests = {
     check('the connected controllers are listed with their signal', (await E(`controllerstate.textContent`)) ===
           'Connected: Pad <b>"1"</b> (signal -12 dB), Near (signal good), Unmeasured.');
     await load({controllers: []});
-    await E(`controllerbox.open = true; pairController()`);
+    await E(`openSettings(); controllerbox.open = true; pairController()`);
     await sleep(1000); // The page asks for the state after half a second
     const pairing = await E(`[controllermsg.textContent, controllerstate.textContent]`);
     check('pairing shows it\'s pairing', pairing[0] === 'Pairing.' && pairing[1].includes('Pairing, '), pairing);
@@ -519,7 +564,7 @@ const tests = {
                 driving: 'stopped', stops: 2});
     await sleep(1500);
     check('the status isn\'t polled while closed', scout.requests(/GET \/status/).length === 1, scout.requests(/GET \/status/).length);
-    await E(`healthbox.open = true`);
+    await E(`openSettings(); healthbox.open = true`);
     await sleep(3100);
     const polls = scout.requests(/GET \/status/).length - 1;
     check('open, it\'s polled every second', polls >= 3 && polls <= 5, polls);
@@ -540,6 +585,12 @@ const tests = {
     const closed = scout.requests(/GET \/status/).length;
     await sleep(2200);
     check('closing stops the polling', scout.requests(/GET \/status/).length === closed);
+    await E(`healthbox.open = true; closeSettings()`);
+    await sleep(300);
+    const hidden = scout.requests(/GET \/status/).length;
+    await sleep(2200);
+    check('and so does closing the settings with it open (the controller check, every 3 s, asks at most once)',
+          scout.requests(/GET \/status/).length - hidden <= 1, scout.requests(/GET \/status/).length - hidden);
     noExceptions();
   },
 };

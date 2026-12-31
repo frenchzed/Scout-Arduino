@@ -241,10 +241,17 @@ over Wi-Fi.
 3. Open **http://192.168.4.1** in a browser. If the rover joined your network instead (see
    [Wi-Fi](#wi-fi)), use its address on that network.
 4. Drive with the **arrow keys**, or hold the on-screen arrow buttons: forward and back under your
-   left thumb, left and right under your right one. Held sideways, a phone shows the video between them.
-   The button in the video's corner puts the video and the buttons on the whole screen (on an iPhone,
-   the whole browser window).
+   left thumb, left and right under your right one. The video and the buttons fill the screen; held
+   sideways, a phone shows the video between them.
    With a firmware built for them, a [Bluetooth controller](#bluetooth-controllers) works too.
+
+The buttons in the video's corner:
+
+- **Full screen**, where the browser allows it (not on iPhones: save the page to the home screen
+  instead, see below).
+- **Video only** hides the arrow buttons, and the video fills the screen. It turns on by itself when a
+  controller connects, and off when it disconnects.
+- **Settings** opens a panel with the controls below and the other sections. ✕ closes it.
 
 To open it like an app, without the browser around it, save it to the phone's home screen: on an
 iPhone, *Share → Add to Home Screen*; on Android, Chrome's menu → *Add to Home screen*. Android only
@@ -252,7 +259,7 @@ installs it as an app when the page comes over HTTPS, for example through a reve
 below) with a certificate. At `http://192.168.4.1` it adds a shortcut that opens
 in a browser tab.
 
-The page also has these controls:
+The settings have these controls:
 
 | Control | What it does |
 |---------|--------------|
@@ -262,7 +269,7 @@ The page also has these controls:
 | Picture → Quality / Resolution | JPEG quality (sharper to the right) and frame size of the video |
 | Picture → Brightness / Contrast / Saturation | The camera's picture settings |
 | Picture → Mirror | Swaps left and right |
-| Picture → Rotate | Rotates the video by 90° to match how the camera is mounted. The camera itself does the 180° turn, so snapshots come out the right way up at 0° and 180° |
+| Picture → Rotate | Rotates the video by 90° to match how the camera is mounted. The camera itself does the 180° turn, so snapshots come out the right way up at 0° and 180°. At 90° and 270°, the page shows the video in an upright frame, full size |
 
 The rover saves these settings as soon as you change them and restores them when it boots, so they
 survive a reboot or a battery change. Uploading new firmware keeps them. To reset them to the
@@ -272,7 +279,7 @@ defaults, upload with *Tools → Erase All Flash Before Sketch Upload* enabled, 
 arduino-cli compile --upload --fqbn esp32:esp32:esp32cam:EraseFlash=all -p /dev/ttyUSB0 sketchbook/Scout32MX1508
 ```
 
-The **Status** section below shows how the rover is doing, updated every second while it's open, with
+The **Status** section of the settings shows how the rover is doing, updated every second while it's open, with
 a graph of the last 2 minutes for each tile:
 
 | Tile or line | What it shows |
@@ -328,7 +335,7 @@ drive. If that matters, set a password for the rover's network, a page password,
 
 ### Page password
 
-The **Page password** section of the page makes the browser ask for a password before loading it.
+The **Page password** section of the settings makes the browser ask for a password before loading it.
 It's off by default. Any user name works, only the password is checked: 8 to 63 plain characters,
 or empty to stop asking. It applies straight away, without restarting.
 
@@ -345,8 +352,8 @@ authentication, use one or the other: the two passwords travel in the same heade
 
 ## Wi-Fi
 
-By default the rover starts its own open network, `Scout32`. The **Wi-Fi** section at the bottom of
-the page changes that. Saving restarts the rover.
+By default the rover starts its own open network, `Scout32`. The **Wi-Fi** section of the
+settings changes that. Saving restarts the rover.
 
 - **Join a network:** enter your network's name and password, then tap **Join**. At boot, the rover
   tries to join it for 15 seconds. To find the rover on your network, look for `Scout32` in your
@@ -410,7 +417,7 @@ The first build takes longer: the library has over a hundred files to compile.
 
 ### Pair a controller
 
-1. Open the **Controllers** section of the page (it only appears with a firmware built for them)
+1. Open the **Controllers** section of the settings (it only appears with a firmware built for them)
    and tap **Pair**.
 2. Within 60 seconds, put the controller in pairing mode (see its manual).
 

@@ -12,19 +12,28 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Scout32">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <!-- Not black-translucent: drawing under the status bar, the page got a window shorter by the bar's height, leaving
+         an empty strip at the bottom of the screen (iPhone, measured) -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <link rel="stylesheet" href="style.css">
   </head>
   <body>
-    <header><img id="banner" src="banner.png" alt="Pilot Hobbies Scout32"></header>
-    <!-- Video and driving buttons: Forward and Backward under the left thumb, Left and Right under the right one.
-         Holding a button acts like holding the arrow key, see app.js. -->
+    <!-- The driving view fills the screen: the video, and the driving buttons, Forward and Backward under the left thumb,
+         Left and Right under the right one. Holding a button acts like holding the arrow key, see app.js.
+         The buttons on the video: full screen (where the browser allows it), video only, and the settings. -->
     <main id="drive">
       <div id="video" class="video">
         <img id="stream" src="" alt="">
         <div id="nocam">Camera not available.<br>Check the camera ribbon cable and restart the Scout.</div>
-        <button id="fullscreen" aria-label="Full screen" onclick="toggleFullscreen()"><svg viewBox="0 0 24 24" width="22" height="22"
-          fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6"/></svg></button>
+        <div id="tools">
+          <button id="fullscreen" aria-label="Full screen" onclick="toggleFullscreen()" hidden><svg viewBox="0 0 24 24" width="22" height="22"
+            fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6"/></svg></button>
+          <button id="videoonly" aria-label="Video only" aria-pressed="false" onclick="setVideoOnly(!videoOnly)"><svg viewBox="0 0 24 24"
+            width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="5" width="18" height="14" rx="2"/></svg></button>
+          <button id="opensettings" aria-label="Settings" onclick="openSettings()"><svg viewBox="0 0 24 24" width="22" height="22"
+            fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/>
+            <circle cx="8" cy="17" r="2"/></svg></button>
+        </div>
       </div>
       <div class="pad" id="padfb">
         <button id="forward" aria-label="Forward">&#9650;</button>
@@ -35,6 +44,10 @@
         <button id="turnright" aria-label="Right">&#9654;</button>
       </div>
     </main>
+    <!-- Settings: a panel over the driving view -->
+    <div id="settings" hidden>
+    <header><img id="banner" src="banner.png" alt="Pilot Hobbies Scout32">
+      <button id="closesettings" aria-label="Close the settings" onclick="closeSettings()">&#10005;</button></header>
     <section id="sliders" class="card">
       <label>Speed <input type="range" id="speed" min="0" max="8" value="8" onchange="control('speed', this.value);"></label>
       <label>Trim <input type="range" id="trim" min="-1024" max="1024" value="0" onchange="control('trim', this.value);"></label>
@@ -102,6 +115,7 @@
       <button onclick="updateFirmware()">Update</button>
       <p id="fwmsg" class="message"></p>
     </details>
+    </div>
     <script>
     //Access token, filled in by the Scout when it serves this page. Every request needs it.
     var token = '%TOKEN%';
