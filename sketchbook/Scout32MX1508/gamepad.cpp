@@ -52,8 +52,9 @@ static const uint16_t SupervisionTimeout = 3200; // Link loss detection, in 0.62
 static const int MaxPaired = 4;                  // Controllers remembered
 static const int StickThreshold = 256;           // Stick movement that counts as a direction, of 512
 static const int Slots = CONFIG_BLUEPAD32_MAX_DEVICES; // Controllers connected at once
-// Sniff mode: the controller and the Scout talk every 10 to 15 ms instead of constantly, which leaves the radio
-// to Wi-Fi in between. Without it, Wi-Fi requests took up to 10 seconds while a controller was connected.
+// Sniff mode: the controller and the Scout would talk every 10 to 15 ms instead of constantly, leaving the radio
+// to Wi-Fi in between. The Scout asks for it, but the 8BitDo Zero 2 refuses (Unsupported Remote Feature, with
+// firmware 1.08, in Android and Switch modes), so its link stays active.
 static const uint16_t SniffMin = 16, SniffMax = 24; // In 0.625 ms units
 // Listening for a paired controller that turns on (page scan): 20 ms every 160 ms. With the ESP32's default,
 // 11.25 ms every 1.28 s, Wi-Fi took the radio while the video streamed, and controllers often gave up after

@@ -429,11 +429,12 @@ pairing again.
   times out. The page's 4-second failsafe doesn't apply while a controller drives: controllers
   only send when something changes.
 
-Bluetooth and Wi-Fi share the same radio. The rover keeps the controller's link in a low-power mode,
-which leaves most of the time to Wi-Fi, and only searches for controllers while pairing. While
-pairing, the video and the page are slower. While no controller is connected, the rover listens for
-a paired one 20 ms every 160 ms, so it reconnects within a few seconds even while the video streams.
-Once one is connected, it stops listening, which would halve the video.
+Bluetooth and Wi-Fi share the same radio. The rover asks the controller for a low-power link, which
+would leave most of the time to Wi-Fi, but not every controller accepts: the 8BitDo Zero 2 doesn't.
+The rover only searches for controllers while pairing. While pairing, the video and the page are
+slower. While no controller is connected, the rover listens for a paired one 20 ms every 160 ms, so
+it reconnects within a few seconds even while the video streams. Once one is connected, it stops
+listening, which would halve the video.
 
 ## Updating over Wi-Fi
 
